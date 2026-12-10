@@ -1,0 +1,6 @@
+# S5 — so sánh chữ ký: như S1 nhưng tx ký ECDSA-P256 (không an toàn hậu lượng tử) với CÙNG tốc độ đến
+#      tuyệt đối như S1 (807.38 tx/s = 0.7 × θ_nom của ML-DSA-44). Chạy kèm S1 (ML-DSA-44) để so sánh.
+base: S1.yaml
+name: S5
+chain: {scheme: ECDSA-P256}
+workload: {rate_tx: 807.379}

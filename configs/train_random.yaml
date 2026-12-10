@@ -1,0 +1,6 @@
+# Cấu hình gốc cho huấn luyện RL: mỗi episode bộ sinh kịch bản ngẫu nhiên hóa quá trình tải, mức tải,
+# shard nóng, bùng nổ suy luận và lược đồ chữ ký (xem edgechain_rl/rl/scenarios.py).
+base: S1.yaml
+name: train_random
+time: {horizon: 400}
+chain: {merkle: false}

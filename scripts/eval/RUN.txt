@@ -1,0 +1,8 @@
+Order of execution (from the repository root, with PYTHONPATH set to the repository root):
+  python scripts/eval/train_seeds.py runs 1 2 3      # about 4 minutes per seed on 8 cores
+  python scripts/eval/run_eval.py all --workers 7    # results/{main,K,m,pqc,load}.csv
+  python scripts/eval/supp_orig_model.py             # results/supp_orig.csv
+  python scripts/eval/timeseries_s4.py               # results/ts_S4_seed1000.csv
+  python scripts/eval/ledger_check.py                # out/ledger_check.txt
+  python scripts/eval/analyze.py                     # out/*.csv
+  python scripts/eval/make_figures_en.py             # out/figures/fig*.pdf|png

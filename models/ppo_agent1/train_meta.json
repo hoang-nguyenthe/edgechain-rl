@@ -1,0 +1,146 @@
+{
+ "algo": "MaskablePPO",
+ "steps": 400000,
+ "n_envs": 8,
+ "horizon": 400,
+ "seed": 1,
+ "hyper": {
+  "learning_rate": "0.0003",
+  "n_steps": "400",
+  "batch_size": "800",
+  "n_epochs": "10",
+  "gamma": "0.98",
+  "gae_lambda": "0.95",
+  "ent_coef": "0.01",
+  "clip_range": "0.2",
+  "policy_kwargs": "{'net_arch': [128, 128]}"
+ },
+ "base_config": {
+  "name": "train_random",
+  "seed": 0,
+  "time": {
+   "delta": 1.0,
+   "T_R": 20,
+   "n_up": 2,
+   "T_agg": 1,
+   "T_c": 1,
+   "T_E": 200,
+   "horizon": 400
+  },
+  "nodes": {
+   "N": 40,
+   "F_levels": [
+    0.5,
+    1.0,
+    2.0
+   ],
+   "F_probs": [
+    0.4,
+    0.4,
+    0.2
+   ],
+   "core_speed": 0.125,
+   "R_node_mbps": 20.0,
+   "verify_elig_prob": 0.85,
+   "train_sites": 2,
+   "agg_min_F": 1.0,
+   "switch_lock": 1,
+   "topology_seed": 7
+  },
+  "chain": {
+   "K": 4,
+   "m": 4,
+   "m_fl": 4,
+   "block_size": 200,
+   "tau_lat": 0.01,
+   "vote_header_bytes": 100,
+   "record_bytes": 232,
+   "scheme": "ML-DSA-44",
+   "sample_bytes": 1024,
+   "L_max": 10,
+   "committee_policy": "vrf",
+   "merkle": false
+  },
+  "bandwidth": {
+   "W_mbps": 100.0,
+   "omega_U_ref": 0.05
+  },
+  "workload": {
+   "Z": 24,
+   "I": 8,
+   "kappa": 32,
+   "process": "poisson",
+   "load": 0.7,
+   "rate_tx": null,
+   "mmpp_on": 2.5,
+   "mmpp_off": 0.4,
+   "mmpp_p_on_off": 0.05,
+   "mmpp_p_off_on": 0.05,
+   "trace_path": "data/ton_iot_network_1s.parquet",
+   "trace_smooth": 5,
+   "trace_cap": 6.0,
+   "hot": {
+    "enabled": false,
+    "mult": 3.0,
+    "period": 100
+   }
+  },
+  "inference": {
+   "rate": 60.0,
+   "high_frac": 0.3,
+   "process": "poisson",
+   "burst_mult": 6.0,
+   "burst_p_start": 0.02,
+   "burst_p_end": 0.15,
+   "c_I_ms": 12.0,
+   "b_I_mbit": 0.25,
+   "deadline_high": 1,
+   "deadline_low": 3
+  },
+  "fl": {
+   "local_epochs": 4,
+   "train_batch": 16,
+   "m_min": 16000,
+   "M_min": 4,
+   "L_D": 20,
+   "model_params": 7018,
+   "c_agg_ms": 20.0,
+   "drift_every": 8,
+   "acc_ref_samples": 3000.0
+  },
+  "reward": {
+   "w_V": 1.0,
+   "w_L": 1.0,
+   "w_I_high": 1200.0,
+   "w_I_low": 200.0,
+   "w_U": 16000.0,
+   "lam_X": 0.5,
+   "lam_I_high": 1200.0,
+   "lam_I_low": 100.0,
+   "lam_R": 16000.0,
+   "eta": 1000.0,
+   "u_scale": null
+  },
+  "rl": {
+   "cpu_levels": 6,
+   "bw_U_levels": [
+    0.0,
+    0.05,
+    0.15
+   ],
+   "bw_I_levels": [
+    0.05,
+    0.1,
+    0.2,
+    0.35,
+    0.5
+   ],
+   "obs_clip": 10.0,
+   "K_max": 8,
+   "hold_action": true,
+   "obs_trend": false,
+   "shaping": false,
+   "action_mode": "absolute"
+  }
+ }
+}

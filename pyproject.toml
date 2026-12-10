@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "edgechain_rl"
+version = "1.0.0"
+description = "Reinforcement-learning-based resource allocation for blockchain-integrated edge AI systems"
+requires-python = ">=3.10"
+dependencies = ["numpy", "pandas", "scipy", "matplotlib", "pyyaml", "pyarrow", "jinja2", "gymnasium",
+                "torch", "stable-baselines3", "sb3-contrib"]
+
+[project.optional-dependencies]
+dashboard = ["streamlit"]
+test = ["pytest", "pytest-cov", "hypothesis", "streamlit"]
+
+[tool.setuptools.packages.find]
+include = ["edgechain_rl*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::UserWarning"]
+
+[tool.coverage.run]
+source = ["edgechain_rl"]
+omit = ["edgechain_rl/__main__.py"]

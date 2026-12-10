@@ -1,0 +1,5 @@
+# S1 — ổn định: tx Poisson, tải ρ = 0.7 so với năng lực danh định; suy luận Poisson.
+name: S1
+time: {horizon: 600}
+workload: {process: poisson, load: 0.7}
+inference: {process: poisson}
