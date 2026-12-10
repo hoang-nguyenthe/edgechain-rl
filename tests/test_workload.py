@@ -1,4 +1,4 @@
-"""T-WL-* (tải động, không đều, không biết trước — R9) và T-PRIO-* (lớp ưu tiên — R10)."""
+"""T-WL-* (dynamic, uneven, unpredictable load -- R9) and T-PRIO-* (priority classes -- R10)."""
 import numpy as np
 import pytest
 
@@ -10,7 +10,7 @@ def test_T_WL_01_mapping_sources():
     c = client_of_source(24, 8)
     s = shard_of_source(24, 4)
     assert np.bincount(c).tolist() == [3] * 8 and np.bincount(s).tolist() == [6] * 4
-    assert all(len(set(s[c == i])) > 1 for i in range(8))    # dữ liệu một client trải trên nhiều shard
+    assert all(len(set(s[c == i])) > 1 for i in range(8))    # one client's data spread across multiple shards
 
 
 def test_T_WL_02_poisson_mean_and_determinism(cfg_factory):
@@ -63,4 +63,4 @@ def test_T_PRIO_01_two_classes_and_bursts(cfg_factory):
     hi_burst = w.inf[w.burst, 0].mean()
     hi_calm = w.inf[~w.burst, 0].mean()
     assert w.burst.any() and hi_burst > 4 * hi_calm
-    assert w.inf[:, 1].mean() == pytest.approx(cfg.inference.rate * 0.7, rel=0.1)   # lớp thấp không bùng nổ
+    assert w.inf[:, 1].mean() == pytest.approx(cfg.inference.rate * 0.7, rel=0.1)   # low-priority class does not burst

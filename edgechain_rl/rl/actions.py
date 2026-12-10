@@ -1,14 +1,16 @@
-"""Không gian hành động của tác tử (đặc tả §3.2) và mặt nạ hành động.
+"""Agent action space (spec §3.2) and action mask.
 
 MultiDiscrete [L, L, L, 3, n_bw]:
-* 3 chiều đầu: mức trọng số CPU cho {VERIFY, TRAIN, INFER} ∈ {0..L−1}, chuẩn hóa tổng = 1 (cả ba bằng 0 →
-  chia đều);
-* chiều 4: chế độ chia verifier giữa shard {backlog, oldest, arrival};
-* chiều 5: chỉ số phương án băng thông (ω^U, ω^I, ω^C=1−ω^U−ω^I) — C12 thỏa mãn theo cấu trúc;
-* chiều 6 (nếu ``rl.hold_action``): 1 = giữ nguyên tỉ lệ CPU của slot trước (bỏ qua 3 chiều đầu) — giúp tác tử
-  tránh dao động giữa các mức gần nhau gây chuyển vai trò không cần thiết.
-Mặt nạ: loại phương án băng thông có ω^U < sàn hạn upload (C10) hoặc ω^C < sàn ghi FL chain (C11).
-DQN dùng tập rời rạc nhỏ hơn: các tổ hợp mức CPU {1,3,5} × 5 phương án băng thông, chế độ shard = backlog.
+* first 3 dimensions: CPU weight level for {VERIFY, TRAIN, INFER} in {0..L-1}, normalized to sum = 1 (if
+  all three are 0, split evenly);
+* dimension 4: verifier split mode across shards {backlog, oldest, arrival};
+* dimension 5: bandwidth option index (omega^U, omega^I, omega^C = 1 - omega^U - omega^I) -- C12 is
+  satisfied by construction;
+* dimension 6 (if ``rl.hold_action``): 1 = keep the CPU ratio from the previous slot (ignore the first 3
+  dimensions) -- helps the agent avoid oscillating between nearby levels causing unnecessary role switches.
+Mask: drop bandwidth options with omega^U below the upload floor (C10) or omega^C below the FL chain
+write floor (C11).
+DQN uses a smaller discrete set: CPU level combinations {1,3,5} x 5 bandwidth options, shard mode = backlog.
 """
 from __future__ import annotations
 
@@ -31,12 +33,12 @@ def nvec(cfg, hold: bool | None = None) -> List[int]:
 
 
 def residual_multipliers(L: int) -> np.ndarray:
-    """Hệ số nhân chế độ residual: 2^((k−c)/2), k = 0..L−1, c = (L−1)/2 → mức giữa = 1 (đúng danh định)."""
+    """Residual mode multiplier: 2^((k-c)/2), k = 0..L-1, c = (L-1)/2 -> middle level = 1 (exactly nominal)."""
     return 2.0 ** ((np.arange(L) - (L - 1) / 2) / 2)
 
 
 def decode(cfg, a, prev_cpu=None, nominal_cpu=None, mode: str | None = None) -> SlotAction:
-    """Vector MultiDiscrete → SlotAction. Chế độ residual: tỉ lệ CPU = danh định × hệ số nhân theo mức."""
+    """MultiDiscrete vector -> SlotAction. Residual mode: CPU ratio = nominal * level multiplier."""
     a = np.asarray(a, dtype=np.int64)
     opts = bw_options(cfg)
     mode = mode or cfg.rl.action_mode
@@ -46,19 +48,19 @@ def decode(cfg, a, prev_cpu=None, nominal_cpu=None, mode: str | None = None) -> 
         w = a[:3].astype(float)
         cpu = w if w.sum() > 0 else np.ones(3)
     if len(a) > 5 and a[5] == 1 and prev_cpu is not None and np.sum(prev_cpu) > 0:
-        cpu = np.asarray(prev_cpu, dtype=float)              # giữ tỉ lệ CPU cũ
+        cpu = np.asarray(prev_cpu, dtype=float)              # keep old CPU ratio
     return SlotAction(cpu=tuple(cpu), shard_mode=int(a[3]), bw=opts[int(a[4])])
 
 
 def bw_valid(cfg, floor: np.ndarray) -> np.ndarray:
-    """Mặt nạ phương án băng thông theo sàn (ω^U, ·, ω^C)."""
+    """Bandwidth option mask based on floor (omega^U, ., omega^C)."""
     opts = np.asarray(bw_options(cfg))
     ok = (opts[:, 0] >= floor[0] - 1e-12) & (opts[:, 2] >= floor[2] - 1e-12)
-    return ok if ok.any() else np.ones(len(opts), dtype=bool)   # không phương án nào đủ → lớp an toàn xử lý
+    return ok if ok.any() else np.ones(len(opts), dtype=bool)   # no option is sufficient -> handled by safety layer
 
 
 def action_mask(cfg, floor: np.ndarray, hold: bool | None = None) -> np.ndarray:
-    """Mặt nạ ghép (bool) cho MultiDiscrete theo định dạng sb3-contrib MaskablePPO."""
+    """Combined mask (bool) for MultiDiscrete following sb3-contrib MaskablePPO format."""
     L = cfg.rl.cpu_levels
     hold = cfg.rl.hold_action if hold is None else hold
     parts = [np.ones(L, bool)] * 3 + [np.ones(len(SHARD_MODES), bool), bw_valid(cfg, floor)]
@@ -68,11 +70,11 @@ def action_mask(cfg, floor: np.ndarray, hold: bool | None = None) -> np.ndarray:
 
 
 def discrete_table(cfg) -> List[np.ndarray]:
-    """Tập hành động rời rạc cho DQN (mỗi phần tử là một vector MultiDiscrete)."""
+    """Discrete action set for DQN (each element is a MultiDiscrete vector)."""
     L = cfg.rl.cpu_levels
     lv = sorted({1, (L - 1) // 2 + 1, L - 1} if L > 2 else {1})
     opts = bw_options(cfg)
-    # 5 phương án băng thông đại diện: ω^U = 0.05 (hoặc mức giữa) với các mức ω^I
+    # 5 representative bandwidth options: omega^U = 0.05 (or middle level) with each omega^I level
     u_mid = cfg.rl.bw_U_levels[min(1, len(cfg.rl.bw_U_levels) - 1)]
     bw_idx = [k for k, o in enumerate(opts) if abs(o[0] - u_mid) < 1e-9]
     seen, table = set(), []
@@ -83,13 +85,13 @@ def discrete_table(cfg) -> List[np.ndarray]:
         seen.add(key)
         for b in bw_idx:
             table.append(np.array([w[0], w[1], w[2], 0, b] + ([0] if cfg.rl.hold_action else []), dtype=np.int64))
-    if cfg.rl.hold_action:                                    # "giữ CPU cũ" với từng phương án băng thông
+    if cfg.rl.hold_action:                                    # "keep old CPU" with each bandwidth option
         table += [np.array([1, 1, 1, 0, b, 1], dtype=np.int64) for b in bw_idx]
     return table
 
 
 def encode_nearest(cfg, act: SlotAction, mask_bw: np.ndarray | None = None) -> np.ndarray:
-    """Hành động liên tục → vector MultiDiscrete gần nhất (dùng cho nhân bản hành vi/kiểm thử)."""
+    """Continuous action -> nearest MultiDiscrete vector (used for behavior cloning/testing)."""
     L = cfg.rl.cpu_levels
     f = act.cpu_fractions()
     best, best_err = None, np.inf

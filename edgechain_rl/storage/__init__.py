@@ -1,1 +1,1 @@
-"""Lưu trữ kết quả: SQLite + Parquet/CSV."""
+"""Storage for results: SQLite + Parquet/CSV."""

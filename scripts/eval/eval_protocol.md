@@ -1,103 +1,103 @@
-# Giao thức đánh giá cuối — EdgeChain-RL (đồ án)
+# Final evaluation protocol — EdgeChain-RL (capstone project)
 
-Viết và lưu TRƯỚC mọi lần huấn luyện/đánh giá mới. Sau khi lưu, không thay đổi giá trị mặc định, kịch bản,
-baseline hay cấu hình PPO. Mọi sai lệch (nếu có) được ghi ở eval_notes.md, mục "Sai lệch so với giao thức".
+Write and save BEFORE any new training/evaluation run. After saving, do not change default values, scenarios,
+baselines, or PPO configuration. Any deviations (if any) are recorded in eval_notes.md, under "Deviations from protocol".
 
-## 0. Lý do
-Nhánh phát triển (System) công bố hai điểm yếu: (i) seed đánh giá 0–4 đã được nhìn thấy khi thiết kế RL (vòng 1–4);
-(ii) mô hình cuối chỉ dựa trên một seed huấn luyện. Giao thức này khắc phục bằng: thiết kế PPO đông cứng, huấn luyện lại
-với 3 seed mới, đánh giá trên 20 seed kiểm tra chưa từng dùng, không chọn gì trên dữ liệu kiểm tra.
+## 0. Rationale
+The development branch (System) disclosed two weaknesses: (i) evaluation seeds 0-4 had already been seen while designing the RL (rounds 1-4);
+(ii) the final model is based on a single training seed only. This protocol addresses this by: freezing the PPO design, retraining
+with 3 new seeds, evaluating on 20 test seeds never used before, and selecting nothing on the test data.
 
-## 1. Phần mềm và cấu hình
-* Repo `edgechain_rl` (artifact v2ecc08a8), không sửa mã nguồn của gói. Kịch bản S1–S5 = `configs/S*.yaml`
-  với mặc định trong `config/schema.py` (N = 40, K = 4, m = 4, m_fl = 4, b = 200, W = 100 Mb/s, R_node = 20 Mb/s,
-  T_R = 20, horizon 600 slot, pool node cố định topology_seed = 7).
-* Chạy bộ kiểm thử một lần trước khi đánh giá; ghi kết quả.
+## 1. Software and configuration
+* Repo `edgechain_rl` (artifact v2ecc08a8), do not modify the package source code. Scenarios S1-S5 = `configs/S*.yaml`
+  with defaults in `config/schema.py` (N = 40, K = 4, m = 4, m_fl = 4, b = 200, W = 100 Mb/s, R_node = 20 Mb/s,
+  T_R = 20, horizon 600 slots, fixed node pool topology_seed = 7).
+* Run the test suite once before evaluation; record the results.
 
-## 2. PPO — thiết kế vòng 4, đông cứng
-* MaskablePPO (sb3-contrib), MultiDiscrete [6,6,6,3,15,2] (rl.hold_action = true), đặc trưng nhu cầu, VecNormalize
-  (obs + reward), KHÔNG đặc trưng xu hướng (rl.obs_trend = false), KHÔNG shaping (rl.shaping = false),
-  rl.action_mode = absolute. Siêu tham số: lr 3e-4, n_steps 400, batch 800, n_epochs 10, γ = 0.98, λ_GAE 0.95,
-  ent_coef 0.01, clip 0.2, net [128,128]. 400 000 bước, 8 SubprocVecEnv, horizon huấn luyện 400, cấu hình gốc
-  `train_random` + ngẫu nhiên hóa kịch bản (`rl/scenarios.py`).
-  (Ghi chú: mặc định hiện tại của repo có obs_trend = shaping = true từ vòng 6; ở đây được ghi đè về hành vi của
-  vòng 4. train_meta.json của mô hình vòng 4 không ghi ba khóa obs_trend, shaping, action_mode (nhiều khả năng vì các
-  tùy chọn này chưa tồn tại khi huấn luyện vòng 4); các giá trị false, false, absolute là suy luận từ hành vi của mã trước khi có các tùy chọn
-  đó, không phải giá trị đọc trực tiếp từ tệp.)
-* Seed huấn luyện: 1, 2, 3 (mới; mô hình gốc dùng seed 0). Seed episode huấn luyện được sinh trong [10^6, 2·10^6) —
-  tách biệt seed kiểm tra.
-* Dùng mô hình cuối (400k bước) của mỗi seed. Không chọn checkpoint, không chọn seed huấn luyện. Checkpoint mỗi
-  50k bước chỉ để vẽ/khôi phục.
-* Báo cáo: PPO (trung bình 3 tác tử theo từng seed kiểm tra — điểm cuối chính) và từng tác tử PPO-s1/s2/s3.
+## 2. PPO — round 4 design, frozen
+* MaskablePPO (sb3-contrib), MultiDiscrete [6,6,6,3,15,2] (rl.hold_action = true), demand features, VecNormalize
+  (obs + reward), NO trend features (rl.obs_trend = false), NO shaping (rl.shaping = false),
+  rl.action_mode = absolute. Hyperparameters: lr 3e-4, n_steps 400, batch 800, n_epochs 10, γ = 0.98, λ_GAE 0.95,
+  ent_coef 0.01, clip 0.2, net [128,128]. 400,000 steps, 8 SubprocVecEnv, training horizon 400, base configuration
+  `train_random` + scenario randomization (`rl/scenarios.py`).
+  (Note: the repo's current defaults have obs_trend = shaping = true since round 6; here they are overridden back to the
+  round 4 behavior. The round 4 model's train_meta.json does not record the three keys obs_trend, shaping, action_mode (most likely because
+  these options did not yet exist when round 4 was trained); the values false, false, absolute are inferred from the code's behavior before these
+  options existed, not values read directly from the file.)
+* Training seeds: 1, 2, 3 (new; the original model used seed 0). Training episode seeds are generated in [10^6, 2·10^6) —
+  separate from the test seeds.
+* Use the final model (400k steps) of each seed. No checkpoint selection, no training seed selection. Checkpoints every
+  50k steps are only for plotting/restoration.
+* Report: PPO (average of the 3 agents per test seed — main endpoint) and each individual agent PPO-s1/s2/s3.
 
-## 3. Chính sách so sánh
-PPO, DQN (mô hình phụ có sẵn `models/dqn/dqn_final.zip`, 400k bước, seed huấn luyện 0 — không huấn luyện lại),
-RANDOM, FIXED, GREEDY, LYAPUNOV (tham khảo) — đúng như cài đặt trong repo, không chỉnh.
+## 3. Comparison policies
+PPO, DQN (pre-existing secondary model `models/dqn/dqn_final.zip`, 400k steps, training seed 0 — not retrained),
+RANDOM, FIXED, GREEDY, LYAPUNOV (reference) — exactly as implemented in the repo, unmodified.
 
-## 4. Thí nghiệm chính
-* Seed kiểm tra: 1000–1019 (20 seed, chưa từng dùng). Kịch bản S1–S5 ở mặc định.
-* Điểm cuối chính: `total_reward` (tổng phần thưởng chuẩn hóa của episode 600 slot).
-* Thống kê: trung bình ± CI 95% (phân phối t, n = 20). So sánh ghép cặp PPO(trung bình 3 tác tử) − X theo seed:
-  chênh lệch trung bình, CI 95%, %, số seed thắng; kiểm định Wilcoxon signed-rank hai phía; hiệu chỉnh Holm trên
-  5 kịch bản (một họ cho mỗi baseline). Bổ sung (mô tả): cùng kiểm định cho từng tác tử PPO-s1/s2/s3 vs FIXED.
-* Chỉ số phụ (mô tả, trung bình ± CI): tx finalize, mẫu train, round FL thành công, tỉ lệ client hoàn thành round,
-  số lần tổng hợp, suy luận đúng hạn theo ưu tiên và tỉ lệ trễ hạn, độ trễ finalize / admission / suy luận theo ưu
-  tiên, mức sử dụng CPU theo vai trò (V/L/I), băng thông theo mục đích (consensus/upload/suy luận), tx và mẫu hết
-  hạn, số lần chuyển vai trò, accuracy ước lượng (chỉ đánh giá), total_utility.
-* Chuỗi thời gian: S4 seed 1000 cho PPO-s1 và FIXED (hình bùng nổ suy luận).
+## 4. Main experiment
+* Test seeds: 1000-1019 (20 seeds, never used before). Scenarios S1-S5 at default.
+* Main endpoint: `total_reward` (total normalized reward of the 600-slot episode).
+* Statistics: mean ± 95% CI (t-distribution, n = 20). Paired comparison PPO (average of 3 agents) - X per seed:
+  mean difference, 95% CI, %, number of winning seeds; two-sided Wilcoxon signed-rank test; Holm correction across
+  5 scenarios (one family per baseline). Additional (descriptive): the same test for each individual agent PPO-s1/s2/s3 vs FIXED.
+* Secondary metrics (descriptive, mean ± CI): finalized tx, training samples, successful FL rounds, fraction of clients completing a round,
+  number of aggregations, on-time inference by priority and deadline-miss rate, finalize / admission / inference latency by
+  priority, CPU usage by role (V/L/I), bandwidth by purpose (consensus/upload/inference), expired tx and samples,
+  number of role switches, estimated accuracy (evaluation only), total_utility.
+* Time series: S4 seed 1000 for PPO-s1 and FIXED (inference burst figure).
 
-## 5. Thí nghiệm mở rộng (10 seed kiểm tra 1000–1009; PPO huấn luyện ở K = 4, m = 4 → nhãn "tổng quát hóa")
-(a) Số shard K ∈ {1,2,3,4,6,8}, m = 4, tốc độ đến tuyệt đối cố định: 807.379 tx/s (= S1, ρ = 0.7 tại mặc định) và
-    1153.398 tx/s (= θ_nom mặc định, ρ = 1.0); FIXED và PPO-s1/s2/s3.
-(b) Kích thước ủy ban m ∈ {4,7,10} trên lưới K mà C15 (K·m + m_fl < N) cho phép (m = 7: K ≤ 4; m = 10: K ≤ 3);
-    cùng tốc độ 807.379 tx/s; hình chính ở K = 3 (K lớn nhất có đủ 3 mức m). Chính sách chọn ủy ban VRF vs low_cpu
-    tại K = 4, m ∈ {4,7}. FIXED và PPO-s1/s2/s3.
-(c) Lược đồ chữ ký ECDSA-P256, Falcon-512, ML-DSA-44, SLH-DSA-SHA2-128f, SLH-DSA-SHA2-128s; S1 với cùng tốc độ
-    tuyệt đối 807.379 tx/s; FIXED và PPO-s1/s2/s3. Chỉ số: tỉ phần băng thông consensus, tx finalize, total_utility
-    (phần thưởng chuẩn hóa phụ thuộc lược đồ nên so sánh giữa lược đồ dùng total_utility).
-(d) Tải ρ ∈ {0.5,0.7,0.9,1.1,1.3} (workload.load, Poisson như S1): PPO-s1/s2/s3, FIXED, GREEDY, RANDOM và tham chiếu
-    FIXED-0.7 (phân bổ của FIXED tính tại ρ = 0.7 rồi giữ nguyên — triển khai tĩnh không biết tải thực; định nghĩa
-    trước khi chạy, không thay FIXED).
+## 5. Extended experiments (10 test seeds 1000-1009; PPO trained at K = 4, m = 4 -> labeled "generalization")
+(a) Number of shards K in {1,2,3,4,6,8}, m = 4, fixed absolute arrival rate: 807.379 tx/s (= S1, ρ = 0.7 at default) and
+    1153.398 tx/s (= θ_nom default, ρ = 1.0); FIXED and PPO-s1/s2/s3.
+(b) Committee size m in {4,7,10} over the grid of K allowed by C15 (K·m + m_fl < N) (m = 7: K ≤ 4; m = 10: K ≤ 3);
+    same rate 807.379 tx/s; main figure at K = 3 (largest K with all 3 m levels available). Committee selection policy VRF vs low_cpu
+    at K = 4, m ∈ {4,7}. FIXED and PPO-s1/s2/s3.
+(c) Signature schemes ECDSA-P256, Falcon-512, ML-DSA-44, SLH-DSA-SHA2-128f, SLH-DSA-SHA2-128s; S1 with the same
+    absolute rate 807.379 tx/s; FIXED and PPO-s1/s2/s3. Metrics: consensus bandwidth share, finalized tx, total_utility
+    (the normalized reward depends on the scheme, so cross-scheme comparisons use total_utility).
+(d) Load ρ ∈ {0.5,0.7,0.9,1.1,1.3} (workload.load, Poisson as in S1): PPO-s1/s2/s3, FIXED, GREEDY, RANDOM, and reference
+    FIXED-0.7 (FIXED's allocation computed at ρ = 0.7 and then kept fixed — a static deployment unaware of the actual load; defined
+    before running, FIXED itself is not changed).
 
-## 6. Toàn vẹn sổ cái
-S1–S5 × {PPO-s1, FIXED} × seed {1000, 1001} chạy với ledger = true, lưu vào kho SQLite; mỗi lần chạy kiểm tra bằng
-CLI `verify-ledger --run-id … --tamper-demo`, cộng thêm thử giả mạo theo chương trình (sửa header, sửa thân block,
-đổi thứ tự block, sửa bản ghi FL chain) — báo cáo số block, số chuỗi đã kiểm, số lần phát hiện.
+## 6. Ledger integrity
+S1-S5 × {PPO-s1, FIXED} × seed {1000, 1001} run with ledger = true, stored in a SQLite store; each run is checked with the
+CLI `verify-ledger --run-id … --tamper-demo`, plus programmatic tampering attempts (header modification, block body modification,
+block reordering, FL chain record modification) — report number of blocks, number of chains checked, and number of detections.
 
-## 7. Ngân sách và báo cáo
-~6 h tính toán trên máy cục bộ 8 lõi. Nếu thiếu, giảm seed mở rộng xuống 5, giữ 20 seed chính và 3 seed huấn luyện.
-Báo cáo đúng như đo, kể cả khi PPO hòa/thua FIXED.
+## 7. Budget and reporting
+~6 compute-hours on a local 8-core machine. If insufficient, reduce the extended-experiment seeds to 5, while keeping the 20 main seeds and 3 training seeds.
+Report results exactly as measured, including cases where PPO ties/loses to FIXED.
 
 ---
 
-## Phụ lục E (bổ sung sau kết quả chính — THĂM DÒ / exploratory, post-hoc)
+## Appendix E (added after the main results — EXPLORATORY, post-hoc)
 
-Viết và lưu TRƯỚC khi chạy E1, E2. Kết quả chính (mục 1–7) giữ nguyên là kết quả chính. Không huấn luyện lại hay sửa
-PPO (dùng 3 tác tử đã đông cứng PPO-s1/s2/s3), không sửa thuật toán FIXED (`nominal_split`). Mọi bảng/hình/ghi chú của
-phụ lục này được gắn nhãn "thăm dò".
+Write and save BEFORE running E1, E2. The main results (sections 1-7) remain the main results. Do not retrain or modify
+PPO (use the 3 already-frozen agents PPO-s1/s2/s3), do not modify the FIXED algorithm (`nominal_split`). Every table/figure/note in
+this appendix is labeled "exploratory".
 
-### E1. Độ nhạy của FIXED với mô hình chi phí ước lượng sai
-* FIXED-mis: cùng thuật toán `nominal_split`, nhưng đầu vào danh định được tính từ chi phí ước lượng sai; sau đó áp
-  dụng phân bổ tĩnh đó trong môi trường THẬT. Hệ số nhân sai số trên: c^V (verify) → F_V; c^L (train) → F_L;
-  c^I (suy luận) → F_I; băng thông hiệu dụng W (và b^I) → ω^I = ρ_I·b^I/W; kích thước tx PQC / byte consensus → θ_cons.
-  Tốc độ đến tx giả định đo được chính xác (giữ λ thật). Ghi chú: FIXED không dùng θ_cons (consensus nhận phần băng
-  thông còn lại) nên về cấu trúc không phụ thuộc sai số kích thước tx; vẫn chạy để xác nhận.
-* Lưới: (i) từng tham số một, hệ số ∈ {0.6, 0.8, 1.2, 1.4}; (ii) sai số đồng thời: với mức e ∈ {0.2, 0.4}, 20 lần
-  rút, mỗi tham số nhân hệ số ~ U(1−e, 1+e) độc lập (rng seed 2027); (iii) hệ số 1.0 (FIXED chính xác) làm mốc.
-* Kịch bản S1–S4 mặc định, seed kiểm tra 1000–1009. PPO = trung bình 3 tác tử (từ thí nghiệm chính, cùng seed).
-* Báo cáo: phần thưởng FIXED-mis so với FIXED chính xác (%), so với PPO; mức sai số mà FIXED-mis xuống dưới PPO
-  (trung bình 10 seed); tỉ lệ lần rút đồng thời mà FIXED-mis < PPO.
+### E1. Sensitivity of FIXED to a misestimated cost model
+* FIXED-mis: the same `nominal_split` algorithm, but the nominal inputs are computed from misestimated costs; this static
+  allocation is then applied in the REAL environment. Error multipliers on: c^V (verify) → F_V; c^L (train) → F_L;
+  c^I (inference) → F_I; effective bandwidth W (and b^I) → ω^I = ρ_I·b^I/W; PQC tx size / consensus bytes → θ_cons.
+  The tx arrival rate is assumed to be measured accurately (true λ is kept). Note: FIXED does not use θ_cons (consensus
+  receives the remaining bandwidth), so structurally it does not depend on tx-size error; it is still run to confirm this.
+* Grid: (i) one parameter at a time, multiplier ∈ {0.6, 0.8, 1.2, 1.4}; (ii) simultaneous error: for level e ∈ {0.2, 0.4}, 20
+  draws, each parameter multiplied by a factor ~ U(1−e, 1+e) independently (rng seed 2027); (iii) multiplier 1.0 (FIXED exact) as the baseline.
+* Default scenarios S1-S4, test seeds 1000-1009. PPO = average of 3 agents (from the main experiment, same seeds).
+* Report: FIXED-mis reward relative to exact FIXED (%), relative to PPO; the error level at which FIXED-mis drops below PPO
+  (averaged over 10 seeds); the fraction of simultaneous draws where FIXED-mis < PPO.
 
-### E2. Kịch bản S6 — năng lực không dừng
-* Tải như S1 (Poisson, ρ = 0.7, ML-DSA-44). Thêm:
-  - Sự cố node: mỗi node làm việc (không thuộc ủy ban) hỏng độc lập với xác suất 0.002 mỗi slot; sửa xong sau
-    thời gian nguyên ~ U{40,…,60} slot (TB 50). Node hỏng bị loại khỏi điều phối (bộ điều phối biết node sống/chết;
-    hiện thực: đánh dấu node như ngoài pool làm việc). Node đang thuộc ủy ban không bị hỏng (giả định ủy ban có
-    node dự phòng); nếu node đang hỏng được xoay vào ủy ban thì coi như đã được thay thế.
-  - Suy giảm backhaul: W giảm còn 60% trong 100 slot liên tiếp, slot bắt đầu ~ U{100,…,400}.
-  - Lịch sự cố và suy giảm sinh trước từ seed (SeedSequence [seed, 606] và [seed, 707]) — giống nhau cho mọi chính
-    sách (số ngẫu nhiên chung). Các lần node chuyển sang/ra trạng thái hỏng được bộ mô phỏng đếm là đổi vai trò cho
-    mọi chính sách như nhau; số lần này được báo cáo riêng.
-* Chính sách: PPO-s1/s2/s3 (TB = PPO), FIXED, GREEDY, LYAPUNOV, RANDOM. Seed 1000–1019.
-* Chỉ số như thí nghiệm chính; Wilcoxon ghép cặp PPO vs từng baseline, Holm trên 4 so sánh. Thêm: mức giảm ghép cặp
-  S6 so với S1 (cùng seed, cùng tải) cho từng chính sách.
+### E2. Scenario S6 — non-stationary capacity
+* Load as in S1 (Poisson, ρ = 0.7, ML-DSA-44). Added:
+  - Node failures: each working node (not on the committee) fails independently with probability 0.002 per slot; repaired after
+    an integer time ~ U{40,…,60} slots (mean 50). A failed node is excluded from scheduling (the scheduler knows which nodes are alive/dead;
+    implementation: marked as outside the working pool). A node currently on the committee cannot fail (assuming the committee has
+    standby nodes); if a currently-failed node is rotated onto the committee, it is treated as having already been replaced.
+  - Backhaul degradation: W drops to 60% for 100 consecutive slots, starting slot ~ U{100,…,400}.
+  - The failure and degradation schedule is pre-generated from a seed (SeedSequence [seed, 606] and [seed, 707]) — identical for every
+    policy (common random numbers). Node transitions into/out of the failed state are counted by the simulator as role changes for
+    every policy equally; this count is reported separately.
+* Policies: PPO-s1/s2/s3 (mean = PPO), FIXED, GREEDY, LYAPUNOV, RANDOM. Seeds 1000-1019.
+* Metrics as in the main experiment; paired Wilcoxon PPO vs each baseline, Holm correction over 4 comparisons. Additional: paired
+  degradation of S6 relative to S1 (same seed, same load) for each policy.

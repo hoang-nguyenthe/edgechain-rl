@@ -1,5 +1,5 @@
-"""T-SYS-*: kiểm thử hệ thống qua CLI (R16) — config, simulate, evaluate, sweep, report, verify-ledger,
-dashboard Streamlit (AppTest)."""
+"""T-SYS-*: system tests via CLI (R16) -- config, simulate, evaluate, sweep, report, verify-ledger,
+Streamlit dashboard (AppTest)."""
 import subprocess
 import sys
 from pathlib import Path
@@ -30,7 +30,7 @@ def test_T_SYS_02_simulate_verify_report_pipeline(tmp_path, capsys):
     assert "run_id=" in capsys.readouterr().out
     assert main(["verify-ledger", "--results", res, "--tamper-demo"]) == 0
     out = capsys.readouterr().out
-    assert "TOÀN VẸN" in out and "PHÁT HIỆN SAI LỆCH" in out           # bản gốc hợp lệ, bản sửa bị phát hiện
+    assert "INTEGRITY OK" in out and "TAMPERING DETECTED" in out           # original is valid, tampered copy is detected
     assert main(["evaluate", "--scenarios", "S1", "S4", "--policies", "RANDOM", "FIXED", "--seeds", "2", "--set", *H,
                  "--results", res, "--out", str(tmp_path / "ev.csv")]) == 0
     df = pd.read_csv(tmp_path / "ev.csv")
@@ -38,7 +38,7 @@ def test_T_SYS_02_simulate_verify_report_pipeline(tmp_path, capsys):
     html = tmp_path / "r.html"
     assert main(["report", "--results", res, "--out", str(html)]) == 0
     text = html.read_text(encoding="utf-8")
-    assert text.count("data:image/png;base64") >= 2 and "Tổng phần thưởng" in text
+    assert text.count("data:image/png;base64") >= 2 and "Total reward" in text
 
 
 def test_T_SYS_03_sweep_command(tmp_path):

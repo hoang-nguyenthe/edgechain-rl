@@ -1,4 +1,4 @@
-"""T-RL-*: môi trường Gymnasium, mặt nạ hành động, phần thưởng, PPO/DQN học được (R11, R14)."""
+"""T-RL-*: Gymnasium environment, action masks, reward, PPO/DQN learning (R11, R14)."""
 import numpy as np
 import pytest
 from stable_baselines3.common.env_checker import check_env
@@ -31,12 +31,12 @@ def test_T_RL_02_randomized_scenarios_and_seed_separation(small_cfg):
         seeds.add(info["seed"])
         names.add((env.sim.cfg.workload.process, round(env.sim.cfg.workload.load, 3)))
     assert len(names) > 1
-    assert min(seeds) >= 1_000_000                       # seed huấn luyện tách biệt seed đánh giá (0..9)
+    assert min(seeds) >= 1_000_000                       # training seeds are separated from evaluation seeds (0..9)
 
 
 def test_T_RL_03_masks_never_allow_constraint_violation(small_cfg):
-    """Với mọi trạng thái gặp phải, mọi hành động được mặt nạ cho phép: (a) không cần lớp an toàn chỉnh băng
-    thông (C10–C12 thỏa sẵn), (b) phân công node thỏa C1–C3."""
+    """For every state encountered, every action allowed by the mask: (a) does not require the bandwidth
+    safety layer to adjust it (C10-C12 already satisfied), (b) satisfies node assignment C1-C3."""
     env = EdgeChainEnv(small_cfg, horizon=60)
     env.reset(seed=0)
     rng = np.random.default_rng(0)
@@ -44,7 +44,7 @@ def test_T_RL_03_masks_never_allow_constraint_violation(small_cfg):
     saw_masked = False
     while not env.sim.done:
         m = env.action_masks()
-        o = 3 * small_cfg.rl.cpu_levels + 3                    # vị trí đoạn mặt nạ băng thông
+        o = 3 * small_cfg.rl.cpu_levels + 3                    # position of the bandwidth mask segment
         bw_m = m[o:o + len(opts)]
         assert len(m) == sum(nvec(small_cfg))
         saw_masked |= not bw_m.all()
@@ -58,7 +58,7 @@ def test_T_RL_03_masks_never_allow_constraint_violation(small_cfg):
         act = [int(rng.choice(v)) for v in valid]
         env.step(act)
         check_assignment(env.sim.pool, _last_assignment(env.sim), env.sim.t - 1)
-    assert saw_masked                                    # mặt nạ thực sự loại phương án ở pha upload
+    assert saw_masked                                    # the mask actually excludes options during the upload phase
 
 
 def _last_assignment(sim):
@@ -81,17 +81,17 @@ def test_T_RL_05_action_codecs(small_cfg):
     t = discrete_table(small_cfg)
     assert 30 < len(t) < 200 and all(len(x) == 6 for x in t) and sum(x[5] for x in t) == len(small_cfg.rl.bw_I_levels)
     held = decode(small_cfg, [5, 0, 0, 0, 3, 1], prev_cpu=(0.2, 0.5, 0.3))
-    assert np.allclose(held.cpu_fractions(), [0.2, 0.5, 0.3])           # chiều "giữ" dùng tỉ lệ cũ
+    assert np.allclose(held.cpu_fractions(), [0.2, 0.5, 0.3])           # "hold" dimension uses the previous ratios
     assert np.allclose(decode(small_cfg, [5, 0, 0, 0, 3, 0], prev_cpu=(0.2, 0.5, 0.3)).cpu_fractions(), [1, 0, 0])
     assert len(action_mask(small_cfg, np.zeros(3), hold=False)) == 6 + 6 + 6 + 3 + 15
     e = encode_nearest(small_cfg, SlotAction(cpu=(0.1, 0.5, 0.4), bw=(0.05, 0.2, 0.75)))
     assert np.allclose(decode(small_cfg, e).cpu_fractions(), [0.1, 0.5, 0.4], atol=0.05) and e[4] == 7
-    assert bw_valid(small_cfg, np.array([0.9, 0, 0.9])).all()       # không phương án nào đủ → không chặn
+    assert bw_valid(small_cfg, np.array([0.9, 0, 0.9])).all()       # no option is sufficient -> nothing is blocked
     assert action_mask(small_cfg, np.zeros(3)).all()
 
 
 def test_T_RL_06_short_ppo_training_beats_random(small_cfg, tmp_path):
-    """PPO học được: sau một lần huấn luyện ngắn, phần thưởng (tất định) cao hơn RANDOM trên cùng seed."""
+    """PPO learns: after a short training run, the (deterministic) reward is higher than RANDOM on the same seed."""
     from edgechain_rl.rl.agents import RLPolicy, train_ppo
     cfg = with_overrides(small_cfg, **{"chain.merkle": False})
     path = train_ppo(cfg, str(tmp_path / "ppo"), total_steps=6000, n_envs=2, horizon=60, subproc=False,
@@ -122,13 +122,13 @@ def test_T_RL_08_observation_reacts_to_load(small_cfg):
         e.reset(seed=0)
         for _ in range(10):
             e.step([1, 1, 1, 0, 7, 0])
-    assert build_obs(hi.sim, trend=False)[-5:-2].sum() > build_obs(lo.sim, trend=False)[-5:-2].sum()  # nhu cầu node
+    assert build_obs(hi.sim, trend=False)[-5:-2].sum() > build_obs(lo.sim, trend=False)[-5:-2].sum()  # node demand
     assert len(build_obs(hi.sim, trend=True)) == obs_dim(small_cfg, True) == obs_dim(small_cfg, False) + 4
 
 
 def test_T_RL_09_potential_shaping_telescopes(small_cfg):
-    """Shaping dựa trên thế năng: với γ = 1, tổng thưởng shaped = tổng thưởng thật − Φ(s0) (Φ cuối = 0),
-    nên chính sách tối ưu không đổi; Monitor/đánh giá dùng thưởng thật."""
+    """Potential-based shaping: with gamma = 1, total shaped reward = total true reward - Phi(s0) (Phi at the
+    end = 0), so the optimal policy is unchanged; Monitor/evaluation uses the true reward."""
     from edgechain_rl.rl.env import ShapingWrapper, round_potential
     env = EdgeChainEnv(small_cfg, horizon=60)
     w = ShapingWrapper(env, gamma=1.0)

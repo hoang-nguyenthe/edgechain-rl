@@ -1,4 +1,4 @@
-"""Sổ cái băm nối chuỗi: IoT sidechain chia shard và FL sidechain (R3), kiểm tra toàn vẹn/giả mạo."""
+"""Chained hash ledger: sharded IoT sidechain and FL sidechain (R3), integrity/tampering checks."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -17,7 +17,7 @@ class IntegrityReport:
 
 
 class Ledger:
-    """Một chuỗi block. ``append`` chỉ nhận block nối đúng (prev_hash, height)."""
+    """A single block chain. ``append`` only accepts blocks that link correctly (prev_hash, height)."""
 
     def __init__(self, chain: str, kind: str, merkle: bool = True):
         self.chain = chain
@@ -40,9 +40,9 @@ class Ledger:
 
     def append(self, blk: Block) -> None:
         if blk.prev_hash != self.head_hash or blk.height != self.height or blk.chain != self.chain:
-            raise ValueError("block không nối đúng chuỗi")
+            raise ValueError("block does not link to this chain correctly")
         if blk.hash != blk.compute_hash():
-            raise ValueError("hash block sai")
+            raise ValueError("incorrect block hash")
         self.blocks.append(blk)
 
     def n_tx(self) -> int:
@@ -53,26 +53,26 @@ class Ledger:
 
 
 def verify_blocks(chain: str, blocks: Sequence[Block]) -> IntegrityReport:
-    """Kiểm tra: (1) height liên tiếp, (2) prev_hash = hash block trước, (3) hash header đúng,
-    (4) root tính lại từ thân block khớp header, (5) n_tx khớp thân block."""
+    """Checks: (1) consecutive heights, (2) prev_hash matches previous block's hash, (3) header hash is correct,
+    (4) root recomputed from block body matches header, (5) n_tx matches block body."""
     prev = GENESIS_PREV
     for i, b in enumerate(blocks):
         if b.height != i:
-            return IntegrityReport(False, chain, len(blocks), i, "height không liên tiếp")
+            return IntegrityReport(False, chain, len(blocks), i, "height not consecutive")
         if b.prev_hash != prev:
-            return IntegrityReport(False, chain, len(blocks), i, "prev_hash không khớp")
+            return IntegrityReport(False, chain, len(blocks), i, "prev_hash mismatch")
         if b.hash != b.compute_hash():
-            return IntegrityReport(False, chain, len(blocks), i, "hash header không khớp")
+            return IntegrityReport(False, chain, len(blocks), i, "header hash mismatch")
         if compute_root(b.chain, b.kind, b.body, b.root_kind) != b.root:
-            return IntegrityReport(False, chain, len(blocks), i, "Merkle root không khớp thân block")
+            return IntegrityReport(False, chain, len(blocks), i, "Merkle root does not match block body")
         if body_tx_count(b.kind, b.body) != b.n_tx:
-            return IntegrityReport(False, chain, len(blocks), i, "số tx không khớp")
+            return IntegrityReport(False, chain, len(blocks), i, "tx count mismatch")
         prev = b.hash
     return IntegrityReport(True, chain, len(blocks))
 
 
 class ChainSet:
-    """Toàn bộ sổ cái của hệ thống: K shard IoT + 1 FL sidechain."""
+    """The system's full set of ledgers: K IoT shards + 1 FL sidechain."""
 
     def __init__(self, K: int, merkle: bool = True):
         self.shards = [Ledger(f"shard-{k}", "iot", merkle) for k in range(K)]
@@ -89,7 +89,7 @@ class ChainSet:
 
 
 def verify_rows(rows: Sequence[Dict[str, Any]]) -> List[IntegrityReport]:
-    """Kiểm tra toàn vẹn từ các dòng block đã lưu (SQLite), nhóm theo chuỗi."""
+    """Checks integrity from stored block rows (SQLite), grouped by chain."""
     by_chain: Dict[str, List[Block]] = {}
     for r in rows:
         by_chain.setdefault(r["chain"], []).append(Block.from_dict(r))
@@ -102,6 +102,6 @@ def verify_rows(rows: Sequence[Dict[str, Any]]) -> List[IntegrityReport]:
 
 def summarize(reports: Sequence[IntegrityReport]) -> Tuple[bool, str]:
     ok = all(r.ok for r in reports)
-    lines = [f"{r.chain}: {'OK' if r.ok else 'LỖI'} ({r.n_blocks} block)" +
-             ("" if r.ok else f" tại height {r.bad_height}: {r.reason}") for r in reports]
+    lines = [f"{r.chain}: {'OK' if r.ok else 'ERROR'} ({r.n_blocks} blocks)" +
+             ("" if r.ok else f" at height {r.bad_height}: {r.reason}") for r in reports]
     return ok, "\n".join(lines)

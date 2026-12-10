@@ -1,5 +1,5 @@
-# S5 — so sánh chữ ký: như S1 nhưng tx ký ECDSA-P256 (không an toàn hậu lượng tử) với CÙNG tốc độ đến
-#      tuyệt đối như S1 (807.38 tx/s = 0.7 × θ_nom của ML-DSA-44). Chạy kèm S1 (ML-DSA-44) để so sánh.
+# S5 — signature comparison: same as S1 but tx signed with ECDSA-P256 (not post-quantum safe) with the SAME
+#      absolute arrival rate as S1 (807.38 tx/s = 0.7 x theta_nom of ML-DSA-44). Run alongside S1 (ML-DSA-44) for comparison.
 base: S1.yaml
 name: S5
 chain: {scheme: ECDSA-P256}

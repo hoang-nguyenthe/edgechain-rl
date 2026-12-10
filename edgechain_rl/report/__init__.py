@@ -1,1 +1,1 @@
-"""Báo cáo HTML, hình vẽ từ dữ liệu."""
+"""HTML reports and figures from data."""

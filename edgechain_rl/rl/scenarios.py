@@ -1,5 +1,5 @@
-"""Ngẫu nhiên hóa kịch bản huấn luyện (đặc tả §3.4): mức tải, độ bùng nổ, shard nóng, bùng nổ suy luận,
-lược đồ chữ ký. Các kịch bản đánh giá S1–S5 nằm trong miền phân phối này nhưng seed đánh giá tách biệt."""
+"""Randomize training scenarios (spec §3.4): load level, burstiness, hot shards, inference bursts,
+signature scheme. Evaluation scenarios S1-S5 lie within this distribution but use a separate evaluation seed."""
 from __future__ import annotations
 
 import numpy as np

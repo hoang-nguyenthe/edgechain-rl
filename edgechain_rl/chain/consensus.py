@@ -1,11 +1,11 @@
-"""Mô hình thời gian block PBFT (C5) và chia băng thông consensus giữa các chuỗi.
+"""PBFT block timing model (C5) and bandwidth allocation between consensus chains.
 
-Một block có n tx trên chuỗi có ủy ban m node:
-    τ(n) = 3·τ_lat                                   (pre-prepare, prepare, commit)
-         + [ (m-1)·n·s_tx + 2·m·(m-1)·s_vote ]·8 / B  (leader phát tán tx PQC + phiếu bầu có chữ ký)
-         + (2m-1)·c_sig / (F_c·σ)                     (kiểm chữ ký phiếu trên node chậm nhất ủy ban)
-B = băng thông của ủy ban (bit/s) = min(R_node, phần ω^C·W được chia).
-Năng lực finalize mỗi slot: μ = b·Δ / τ(b) (tx/slot).  Kích thước tx PQC lớn → τ lớn → μ nhỏ.
+A block with n tx on a chain with a committee of m nodes:
+    tau(n) = 3*tau_lat                                   (pre-prepare, prepare, commit)
+         + [ (m-1)*n*s_tx + 2*m*(m-1)*s_vote ]*8 / B      (leader broadcasts PQC tx + signed votes)
+         + (2m-1)*c_sig / (F_c*sigma)                     (verifying vote signatures on the slowest committee node)
+B = committee bandwidth (bit/s) = min(R_node, the share of omega^C*W allocated).
+Finalization capacity per slot: mu = b*Delta / tau(b) (tx/slot). Large PQC tx size -> large tau -> small mu.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from .crypto_cost import SchemeCost
 
 def block_time(scheme: SchemeCost, m: int, n_tx: float, bw_bps: float, Fc_eff: float, tau_lat: float,
                vote_header_bytes: int, tx_bytes: float | None = None) -> float:
-    """Thời gian (s) để ủy ban m node đồng thuận một block n_tx giao dịch. inf nếu không có băng thông."""
+    """Time (s) for a committee of m nodes to reach consensus on a block of n_tx transactions. inf if no bandwidth."""
     if bw_bps <= 0 or Fc_eff <= 0:
         return math.inf
     s_tx = scheme.tx_bytes if tx_bytes is None else tx_bytes
@@ -31,14 +31,14 @@ def block_time(scheme: SchemeCost, m: int, n_tx: float, bw_bps: float, Fc_eff: f
 
 def shard_capacity(scheme: SchemeCost, m: int, b: int, bw_bps: float, Fc_eff: float, tau_lat: float,
                    vote_header_bytes: int, delta: float) -> float:
-    """μ_s: số tx tối đa finalize được trong một slot với block đầy b tx (C5)."""
+    """mu_s: maximum number of tx finalizable in one slot with a full block of b tx (C5)."""
     tau = block_time(scheme, m, b, bw_bps, Fc_eff, tau_lat, vote_header_bytes)
     return 0.0 if not math.isfinite(tau) else b * delta / tau
 
 
 def bw_needed_for(scheme: SchemeCost, m: int, n_tx: float, b: int, Fc_eff: float, tau_lat: float,
                   vote_header_bytes: int, delta: float) -> float:
-    """Băng thông (bit/s) đủ để finalize n_tx trong một slot (nghịch đảo của shard_capacity)."""
+    """Bandwidth (bit/s) sufficient to finalize n_tx in one slot (inverse of shard_capacity)."""
     if n_tx <= 0:
         return 0.0
     blocks = n_tx / b
@@ -52,8 +52,9 @@ def bw_needed_for(scheme: SchemeCost, m: int, n_tx: float, b: int, Fc_eff: float
 
 
 def waterfill(total: float, demands: Sequence[float], cap: float) -> np.ndarray:
-    """Chia ``total`` cho các chuỗi theo nhu cầu, mỗi chuỗi tối đa ``cap``; phần dư chia đều cho chuỗi
-    còn chỗ (bảo toàn công việc). Trả về mảng phần được cấp (cùng đơn vị với total)."""
+    """Allocate ``total`` among chains according to demand, each chain capped at ``cap``; the remainder is
+    split evenly among chains that still have room (work-conserving). Returns an array of allocated shares
+    (same units as total)."""
     d = np.minimum(np.asarray(demands, dtype=float), cap)
     n = len(d)
     out = np.zeros(n)
@@ -61,7 +62,7 @@ def waterfill(total: float, demands: Sequence[float], cap: float) -> np.ndarray:
         return out
     remaining = total
     active = np.ones(n, dtype=bool)
-    # vòng 1: đáp ứng nhu cầu theo kiểu max-min fair
+    # round 1: satisfy demand in max-min fair style
     while remaining > 1e-12 and active.any():
         share = remaining / active.sum()
         need = d - out
@@ -71,7 +72,7 @@ def waterfill(total: float, demands: Sequence[float], cap: float) -> np.ndarray:
         active &= (d - out) > 1e-12
         if give.sum() <= 1e-12:
             break
-    # vòng 2: phần dư chia đều tới trần cap (băng thông không dùng vẫn có thể giúp giảm τ)
+    # round 2: distribute remainder evenly up to cap (unused bandwidth can still help reduce tau)
     room = cap - out
     while remaining > 1e-12 and (room > 1e-12).any():
         idx = room > 1e-12

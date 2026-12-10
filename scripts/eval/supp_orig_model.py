@@ -1,5 +1,5 @@
-"""Bổ sung (ngoài điểm cuối chính): mô hình PPO vòng 4 gốc (seed huấn luyện 0, đã dùng trong phát triển) trên seed kiểm tra
-1000–1019, S1–S5 — chỉ để định lượng mức lạc quan của kết quả sơ bộ; không dùng để chọn mô hình."""
+"""Supplementary (outside the main endpoint): original round-4 PPO model (training seed 0, used during development) on test seeds
+1000-1019, S1-S5 -- only to quantify the optimism level of preliminary results; not used for model selection."""
 import sys, multiprocessing as mp
 from pathlib import Path
 EV = Path(__file__).resolve().parents[1]

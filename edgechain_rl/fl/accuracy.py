@@ -1,12 +1,12 @@
-"""Mô hình accuracy CHỈ để đánh giá (R22) — không nằm trong hàm mục tiêu/phần thưởng.
+"""Accuracy model used ONLY for evaluation (R22) -- not part of the objective function/reward.
 
-Hiệu chỉnh từ thí nghiệm FL thật trên TON_IoT (data/acc_drift_fit.csv, mô hình M3, target=mean, acc_cur):
-    acc(D) = a0 + (a − a0) · D^h / (D^h + κ_acc^h)
-    D_eff(r) = γ_D · (1 − ω·1[drift tại r]) · D_eff(r−1) + s · (mẫu mới train của client hoàn thành round r)
-Drift: mỗi ``drift_every`` round (TON_IoT: 8 round/pha tấn công). s quy đổi mẫu mô phỏng → đơn vị fit sao cho
-train toàn bộ dữ liệu đến ở tải cấu hình ứng với ``acc_ref_samples`` (mặc định 3000, giữa hai điểm A=2000 và
-A=4000 của thí nghiệm hiệu chỉnh). Theo dataset notes, R² ngoài mẫu theo cấu hình ≈ 0.75: đây là mô hình đánh
-giá xu hướng, không dự đoán từng round.
+Calibrated from real FL experiments on TON_IoT (data/acc_drift_fit.csv, model M3, target=mean, acc_cur):
+    acc(D) = a0 + (a - a0) * D^h / (D^h + kappa_acc^h)
+    D_eff(r) = gamma_D * (1 - omega*1[drift at r]) * D_eff(r-1) + s * (new training samples of client completing round r)
+Drift: every ``drift_every`` rounds (TON_IoT: 8 rounds/attack phase). s converts simulated samples to fit units so that
+training on the full dataset arriving under the configured load corresponds to ``acc_ref_samples`` (default 3000, between the two
+calibration experiment points A=2000 and A=4000). Per the dataset notes, out-of-sample R^2 per configuration is approx. 0.75: this is a
+trend-evaluation model, not a per-round predictor.
 """
 from __future__ import annotations
 

@@ -1,11 +1,13 @@
-"""Block băm nối chuỗi (SHA-256) và cây Merkle (R3).
+"""Chained block hashing (SHA-256) and Merkle tree (R3).
 
-* Mã tx của IoT sidechain: ``tx_id = SHA256("tx|<chain>|<nguồn z>|<số thứ tự>")`` — nội dung tx (metadata
-  đã ký PQC) được mô phỏng, nên mã tx là băm của định danh duy nhất (nguồn, số thứ tự) của nó.
-* Thân block IoT lưu gọn dưới dạng các đoạn liên tiếp ``(z, seq_from, count)`` (mỗi nguồn là FIFO nên các
-  tx được finalize cùng block của một nguồn có số thứ tự liên tiếp). Khi kiểm tra, mã tx được sinh lại từ
-  thân block → Merkle root → so với header; sửa thân hoặc header đều bị phát hiện.
-* Thân block FL sidechain là danh sách bản ghi (update của client, mô hình tổng hợp); mã bản ghi = băm JSON.
+* Tx id for the IoT sidechain: ``tx_id = SHA256("tx|<chain>|<source z>|<sequence number>")`` — the tx
+  content (PQC-signed metadata) is simulated, so the tx id is the hash of its unique identifier
+  (source, sequence number).
+* IoT block body is stored compactly as consecutive segments ``(z, seq_from, count)`` (each source is a
+  FIFO, so tx finalized in the same block from one source have consecutive sequence numbers). On
+  verification, tx ids are regenerated from the block body -> Merkle root -> compared against the header;
+  tampering with either the body or the header is detected.
+* FL sidechain block body is a list of records (client updates, aggregated model); record id = JSON hash.
 """
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ def tx_id(chain: str, z: int, seq: int) -> bytes:
 
 
 def merkle_root(leaves: Sequence[bytes]) -> str:
-    """Merkle root kiểu Bitcoin: băm cặp, nhân đôi phần tử cuối nếu lẻ; rỗng → SHA256(b'')."""
+    """Bitcoin-style Merkle root: hash pairs, duplicate the last element if odd count; empty -> SHA256(b'')."""
     if not leaves:
         return sha256_hex(b"")
     level = list(leaves)
@@ -43,7 +45,7 @@ def canonical(obj: Any) -> bytes:
 
 
 def leaves_for_body(chain: str, kind: str, body: List[Any]) -> List[bytes]:
-    """Sinh danh sách lá Merkle từ thân block."""
+    """Generate the list of Merkle leaves from the block body."""
     if kind == "iot":
         return [tx_id(chain, int(z), s) for z, s0, c in body for s in range(int(s0), int(s0) + int(c))]
     return [hashlib.sha256(canonical(rec)).digest() for rec in body]
@@ -52,7 +54,7 @@ def leaves_for_body(chain: str, kind: str, body: List[Any]) -> List[bytes]:
 def compute_root(chain: str, kind: str, body: List[Any], root_kind: str) -> str:
     if root_kind == "merkle":
         return merkle_root(leaves_for_body(chain, kind, body))
-    return sha256_hex(canonical(body))            # "digest": băm thân block (nhanh, vẫn chống giả mạo)
+    return sha256_hex(canonical(body))            # "digest": hash of the block body (fast, still tamper resistant)
 
 
 def body_tx_count(kind: str, body: List[Any]) -> int:
@@ -61,15 +63,15 @@ def body_tx_count(kind: str, body: List[Any]) -> int:
 
 @dataclass
 class Block:
-    chain: str                  # "shard-k" hoặc "fl"
+    chain: str                  # "shard-k" or "fl"
     kind: str                   # "iot" | "fl"
     height: int
     slot: int
     prev_hash: str
-    root: str                   # Merkle root (hoặc digest) của thân block
+    root: str                   # Merkle root (or digest) of the block body
     root_kind: str              # "merkle" | "digest"
     n_tx: int
-    proposer: int               # node leader của ủy ban
+    proposer: int               # committee leader node
     body: List[Any] = field(default_factory=list)
     hash: str = ""
 

@@ -89,7 +89,7 @@ T2 = pd.DataFrame([dict(family="(PPO−FIXED)_S6 − (PPO−FIXED)_S1", group="e
 pd.concat([T, T2], ignore_index=True).to_csv(OUT / "exploratory_stats.csv", index=False)
 drop.to_csv(OUT / "exploratory_S6_vs_S1.csv", index=False)
 
-# ---------------- Hình E1 ----------------
+# ---------------- Figure E1 ----------------
 fig, axes = plt.subplots(1, 4, figsize=(W, 1.75), sharey=True, gridspec_kw={"wspace": 0.08})
 rng = np.random.default_rng(0)
 for ax, sc in zip(axes, SC4):
@@ -109,7 +109,7 @@ for ext in ("pdf", "png"):
     fig.savefig(FIG / f"figE1_fixed_model_error_en_compact.{ext}", bbox_inches="tight")
 plt.close(fig)
 
-# ---------------- Hình E2 ----------------
+# ---------------- Figure E2 ----------------
 P5 = ["PPO", "FIXED", "LYAPUNOV", "GREEDY", "RANDOM"]
 fig, axes = plt.subplots(1, 2, figsize=(W, 1.68), gridspec_kw={"wspace": 0.45})
 a = axes[0]

@@ -1,13 +1,13 @@
-"""Giao diện dòng lệnh (R15–R17): ``python -m edgechain_rl <lệnh> ...``
+"""Command-line interface (R15-R17): ``python -m edgechain_rl <command> ...``
 
-Lệnh:
-  config         xem/kiểm tra/xuất cấu hình (gộp mặc định + YAML + --set)
-  simulate       chạy một chính sách trên một kịch bản, lưu chuỗi thời gian + sổ cái vào kho kết quả
-  train          huấn luyện tác tử PPO (chính) hoặc DQN (phụ)
-  evaluate       so sánh nhiều chính sách × kịch bản × seed, xuất CSV và bảng trung bình ± CI95
-  sweep          (mở rộng R21) quét số shard K và kích thước ủy ban m
-  report         sinh báo cáo HTML tự chứa từ kho kết quả
-  verify-ledger  kiểm tra toàn vẹn sổ cái (băm nối chuỗi + Merkle) của một lần chạy; --tamper-demo minh họa
+Commands:
+  config         view/check/export configuration (merge defaults + YAML + --set)
+  simulate       run one policy on one scenario, save time series + ledger to the results store
+  train          train a PPO (main) or DQN (secondary) agent
+  evaluate       compare multiple policies x scenarios x seeds, export CSV and mean +/- CI95 table
+  sweep          (R21 extension) sweep number of shards K and committee size m
+  report         generate a self-contained HTML report from the results store
+  verify-ledger  check ledger integrity (chained hash + Merkle) of a run; --tamper-demo illustrates
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _parse_sets(items: Optional[List[str]]) -> dict:
     out = {}
     for it in items or []:
         if "=" not in it:
-            raise SystemExit(f"--set cần dạng khóa=giá_trị: {it}")
+            raise SystemExit(f"--set needs key=value form: {it}")
         k, v = it.split("=", 1)
         try:
             out[k] = ast.literal_eval(v)
@@ -57,12 +57,12 @@ def cmd_config(args) -> int:
     cfg = _cfg(args)
     if args.out:
         save_config(cfg, args.out)
-        print(f"đã ghi {args.out}")
+        print(f"wrote {args.out}")
     else:
         print(yaml.safe_dump(config_to_dict(cfg), sort_keys=False, allow_unicode=True))
     n = nominal(cfg)
     print(f"# config_hash={config_hash(cfg)}  θ_nom={n.theta:.1f} tx/s (consensus {n.theta_cons:.1f}, CPU "
-          f"{n.theta_cpu:.1f})  λ={n.lam_tx:.1f} tx/s  node làm việc={n.workers}")
+          f"{n.theta_cpu:.1f})  λ={n.lam_tx:.1f} tx/s  worker nodes={n.workers}")
     return 0
 
 
@@ -92,7 +92,7 @@ def cmd_train(args) -> int:
     fn = train_ppo if args.algo == "ppo" else train_dqn
     path = fn(cfg, args.out, total_steps=args.steps, n_envs=args.n_envs, horizon=args.horizon, seed=args.seed,
               subproc=not args.no_subproc)
-    print(f"mô hình: {path}")
+    print(f"model: {path}")
     return 0
 
 
@@ -114,7 +114,7 @@ def cmd_evaluate(args) -> int:
             pdf = paired_diff(df, "PPO", b)
             if len(pdf):
                 print(pdf.round(3).to_string(index=False))
-    print(f"đã ghi {args.out}")
+    print(f"wrote {args.out}")
     return 0
 
 
@@ -130,7 +130,7 @@ def cmd_sweep(args) -> int:
             try:
                 cfg = with_overrides(base, **{"chain.K": K, "chain.m": m, "name": f"{base.name}_K{K}_m{m}"})
             except ValueError as e:
-                print(f"bỏ qua K={K}, m={m}: {e}")
+                print(f"skipping K={K}, m={m}: {e}")
                 continue
             df = evaluate([cfg], args.policies, range(args.seeds), store=store, record=False)
             df["K"], df["m"] = K, m
@@ -145,7 +145,7 @@ def cmd_sweep(args) -> int:
 def cmd_report(args) -> int:
     from .report.html import build_report
     path = build_report(args.results, args.out, title=args.title)
-    print(f"đã ghi {path}")
+    print(f"wrote {path}")
     return 0
 
 
@@ -162,18 +162,18 @@ def cmd_verify_ledger(args) -> int:
                 rid = r
                 break
         if rid is None:
-            print("không có lần chạy nào có sổ cái")
+            print("no run with a ledger found")
             return 1
     rows = store.blocks(rid)
     ok, text = summarize(verify_rows(rows))
-    print(f"run_id={rid}\n{text}\n=> {'TOÀN VẸN' if ok else 'PHÁT HIỆN SAI LỆCH'}")
+    print(f"run_id={rid}\n{text}\n=> {'INTEGRITY OK' if ok else 'TAMPERING DETECTED'}")
     if args.tamper_demo and rows:
         bad = copy.deepcopy(rows)
         i = next(k for k, b in enumerate(bad) if b["kind"] == "iot" and b["n_tx"] > 0)
-        bad[i]["body"][0][2] = int(bad[i]["body"][0][2]) - 1           # xóa bớt 1 tx khỏi block
+        bad[i]["body"][0][2] = int(bad[i]["body"][0][2]) - 1           # remove 1 tx from the block
         ok2, text2 = summarize(verify_rows(bad))
-        print("\n[demo giả mạo] sửa thân block", bad[i]["chain"], "height", bad[i]["height"])
-        print(text2, "\n=>", "TOÀN VẸN" if ok2 else "PHÁT HIỆN SAI LỆCH")
+        print("\n[tampering demo] modified block body", bad[i]["chain"], "height", bad[i]["height"])
+        print(text2, "\n=>", "INTEGRITY OK" if ok2 else "TAMPERING DETECTED")
     return 0 if ok else 2
 
 
@@ -182,15 +182,15 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def add_cfg(sp, default="S1"):
-        sp.add_argument("--config", "-c", default=default, help="tên kịch bản (S1..S5) hoặc file YAML")
-        sp.add_argument("--set", nargs="*", help="ghi đè, ví dụ chain.K=8 workload.load=0.9")
+        sp.add_argument("--config", "-c", default=default, help="scenario name (S1..S5) or YAML file")
+        sp.add_argument("--set", nargs="*", help="overrides, e.g. chain.K=8 workload.load=0.9")
 
-    sp = sub.add_parser("config", help="xem/kiểm tra/xuất cấu hình")
+    sp = sub.add_parser("config", help="view/check/export configuration")
     add_cfg(sp)
-    sp.add_argument("--out", help="ghi cấu hình đầy đủ ra YAML")
+    sp.add_argument("--out", help="write full configuration to YAML")
     sp.set_defaults(fn=cmd_config)
 
-    sp = sub.add_parser("simulate", help="chạy một chính sách")
+    sp = sub.add_parser("simulate", help="run one policy")
     add_cfg(sp)
     sp.add_argument("--policy", "-p", default="FIXED")
     sp.add_argument("--seed", type=int, default=0)
@@ -201,7 +201,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--no-ledger", action="store_true")
     sp.set_defaults(fn=cmd_simulate)
 
-    sp = sub.add_parser("train", help="huấn luyện PPO/DQN")
+    sp = sub.add_parser("train", help="train PPO/DQN")
     sp.add_argument("--config", "-c", default=None)
     sp.add_argument("--set", nargs="*")
     sp.add_argument("--algo", choices=["ppo", "dqn"], default="ppo")
@@ -213,7 +213,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--no-subproc", action="store_true")
     sp.set_defaults(fn=cmd_train)
 
-    sp = sub.add_parser("evaluate", help="so sánh chính sách")
+    sp = sub.add_parser("evaluate", help="compare policies")
     sp.add_argument("--scenarios", nargs="+", default=["S1", "S2", "S3", "S4", "S5"])
     sp.add_argument("--policies", nargs="+", default=["RANDOM", "FIXED", "GREEDY"])
     sp.add_argument("--seeds", type=int, default=10)
@@ -223,11 +223,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--dqn-model")
     sp.add_argument("--results", default="results")
     sp.add_argument("--out", default="results/evaluation.csv")
-    sp.add_argument("--ledger", action="store_true", help="ghi cả sổ cái (chậm hơn)")
+    sp.add_argument("--ledger", action="store_true", help="also write the ledger (slower)")
     sp.add_argument("--no-timeseries", action="store_true")
     sp.set_defaults(fn=cmd_evaluate)
 
-    sp = sub.add_parser("sweep", help="quét K và m (mở rộng)")
+    sp = sub.add_parser("sweep", help="sweep K and m (extension)")
     add_cfg(sp)
     sp.add_argument("--K", nargs="+", type=int, default=[1, 2, 4, 6])
     sp.add_argument("--m", nargs="+", type=int, default=[4, 7])
@@ -237,13 +237,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--out", default="results/sweep.csv")
     sp.set_defaults(fn=cmd_sweep)
 
-    sp = sub.add_parser("report", help="báo cáo HTML")
+    sp = sub.add_parser("report", help="HTML report")
     sp.add_argument("--results", default="results")
     sp.add_argument("--out", default="results/report.html")
-    sp.add_argument("--title", default="Báo cáo mô phỏng EdgeChain-RL")
+    sp.add_argument("--title", default="EdgeChain-RL Simulation Report")
     sp.set_defaults(fn=cmd_report)
 
-    sp = sub.add_parser("verify-ledger", help="kiểm tra toàn vẹn sổ cái")
+    sp = sub.add_parser("verify-ledger", help="check ledger integrity")
     sp.add_argument("--results", default="results")
     sp.add_argument("--run-id", default=None)
     sp.add_argument("--tamper-demo", action="store_true")

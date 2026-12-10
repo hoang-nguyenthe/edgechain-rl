@@ -1,7 +1,7 @@
-"""THĂM DÒ (post-hoc), giao thức Phụ lục E.
-E1: FIXED-mis — nominal_split trên mô hình chi phí ước lượng sai, áp dụng trong môi trường thật (S1–S4, seed 1000–1009).
-E2: S6 — S1 + sự cố node + suy giảm backhaul (seed 1000–1019).
-Dùng: python run_exploratory.py E1|E2|check [--workers N]"""
+"""EXPLORATORY (post-hoc), Appendix E protocol.
+E1: FIXED-mis - nominal_split on a misspecified cost model, applied in the real environment (S1-S4, seed 1000-1009).
+E2: S6 - S1 + node failures + backhaul degradation (seed 1000-1019).
+Usage: python run_exploratory.py E1|E2|check [--workers N]"""
 import argparse, dataclasses, sys, time
 from pathlib import Path
 EV = Path(__file__).resolve().parents[1]
@@ -16,7 +16,7 @@ _cache = {}
 
 # ------------------------------------------------------------------ E1
 class FixedMis:
-    """FIXED (thuật toán không đổi) với đầu vào danh định từ mô hình chi phí sai: f = {tham số: hệ số}."""
+    """FIXED (algorithm unchanged) with nominal input from a misspecified cost model: f = {param: factor}."""
     def __init__(self, f, name):
         self.f, self.name = f, name
 
@@ -26,9 +26,9 @@ class FixedMis:
         n, f = sim.nom, self.f
         mis = dataclasses.replace(
             n, F_V=n.F_V * f.get("c_V", 1.0), F_L=n.F_L * f.get("c_L", 1.0), F_I=n.F_I * f.get("c_I", 1.0),
-            # ω^I = ρ_I·b^I/W, chặn 0.5 như capacity.nominal; sai số W hiệu dụng chia ω^I
+            # omega^I = rho_I * b^I / W, capped at 0.5 like capacity.nominal; effective W error divides omega^I
             omega_I=min(0.5, sim.cfg.inference.rate * sim.costs.b_I / (sim.W * f.get("W", 1.0))),
-            # kích thước tx chỉ vào θ_cons (FIXED không dùng); giữ λ thật
+            # tx size only feeds into theta_cons (unused by FIXED); keep the real lambda
             theta_cons=n.theta_cons / f.get("tx_size", 1.0))
         self.cpu, self.bw = nominal_split(SimpleNamespace(nom=mis, cfg=sim.cfg))
 
@@ -61,7 +61,7 @@ def s6_schedule(cfg, seed, horizon):
 
 
 def run_s6(cfg, policy, seed, pname):
-    """Vòng lặp episode như runner.run_episode, cộng động học S6 áp dụng đầu mỗi slot (trước khi chính sách quan sát)."""
+    """Episode loop like runner.run_episode, plus S6 dynamics applied at the start of each slot (before the policy observes)."""
     from edgechain_rl.sim.simulator import Simulator
     sim = Simulator(cfg, seed=seed, record=False, ledger=False)
     H = sim.horizon
@@ -73,7 +73,7 @@ def run_s6(cfg, policy, seed, pname):
 
     def apply(t):
         com = sim.pool.committee
-        com[com == DEAD] = -1                                   # khôi phục trước (xoay ủy ban có thể đã ghi đè)
+        com[com == DEAD] = -1                                   # restore first (committee rotation may have overwritten)
         if t < H:
             new = fail[t] & (down_until <= t) & (com < 0)
             down_until[new] = t + rep[t][new]
@@ -118,7 +118,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("what"); ap.add_argument("--workers", type=int, default=7)
     a = ap.parse_args()
     import multiprocessing as mp
-    if a.what == "check":                                    # kiểm tra nhanh S6 với strict=True
+    if a.what == "check":                                    # quick S6 sanity check with strict=True
         from edgechain_rl.config import load_config, with_overrides
         from edgechain_rl.sim import simulator as S
         orig = S.Simulator.__init__

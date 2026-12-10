@@ -1,4 +1,4 @@
-"""Chạy một chính sách trên một kịch bản/seed và trả về kết quả (dùng chung cho CLI, thí nghiệm, kiểm thử)."""
+"""Run a policy on a scenario/seed and return the result (shared across CLI, experiments, tests)."""
 from __future__ import annotations
 
 import time
@@ -22,7 +22,7 @@ class RunResult:
 
 def run_episode(cfg, policy, seed: int, record: bool = True, ledger: bool = True,
                 horizon: Optional[int] = None, policy_name: Optional[str] = None) -> RunResult:
-    """``policy``: đối tượng có ``reset(sim, seed)`` và ``act(sim) -> SlotAction`` (baseline hoặc tác tử RL)."""
+    """``policy``: object with ``reset(sim, seed)`` and ``act(sim) -> SlotAction`` (baseline or RL agent)."""
     t0 = time.perf_counter()
     sim = Simulator(cfg, seed=seed, record=record, ledger=ledger, horizon=horizon)
     policy.reset(sim, seed)

@@ -1,15 +1,15 @@
-"""Sinh tải (R9, R10): giao dịch IoT theo nguồn và yêu cầu suy luận theo lớp ưu tiên.
+"""Workload generation (R9, R10): IoT transactions by source and inference requests by priority class.
 
-Toàn bộ chuỗi đến của một lần chạy được sinh trước từ seed (``np.random.Generator`` riêng), nên:
-* không phụ thuộc chính sách → so sánh công bằng (cùng seed = cùng đường mẫu cho mọi chính sách);
-* chính sách tại slot t chỉ thấy các tx đã đến trước t (C16: không biết trước tải).
+The entire arrival sequence for a run is pre-generated from a seed (separate ``np.random.Generator``), so:
+* it does not depend on the policy -> fair comparison (same seed = same sample path for every policy);
+* the policy at slot t only sees tx that arrived before t (C16: no knowledge of future load).
 
-Quá trình tx:
-* ``poisson``: cường độ không đổi;
-* ``mmpp``: chuỗi Markov 2 trạng thái ON/OFF chung (bùng nổ), chuẩn hóa để trung bình = tải danh định;
-* ``trace``: phát lại trace 1 s TON_IoT (10 nguồn mạng, cùng cửa sổ thời gian), làm trơn và chuẩn hóa;
-* tùy chọn ``hot``: một shard nóng (nhân ``mult``) đổi ngẫu nhiên mỗi ``period`` slot.
-Yêu cầu suy luận: Poisson hai lớp; ``burst``: lớp cao bùng nổ (×burst_mult) theo chuỗi Markov.
+Transaction process:
+* ``poisson``: constant intensity;
+* ``mmpp``: shared 2-state ON/OFF Markov chain (bursty), normalized so the mean equals the nominal load;
+* ``trace``: replay a 1 s TON_IoT trace (10 network sources, same time window), smoothed and normalized;
+* optional ``hot``: one hot shard (multiplier ``mult``) changes randomly every ``period`` slots.
+Inference requests: two-class Poisson; ``burst``: the high-priority class bursts (x burst_mult) via a Markov chain.
 """
 from __future__ import annotations
 
@@ -22,12 +22,12 @@ from ..config import resolve_path
 
 
 def client_of_source(Z: int, I: int) -> np.ndarray:
-    """Nguồn z thuộc client i(z) = ⌊z·I/Z⌋ (mỗi client có Z/I nguồn liên tiếp)."""
+    """Source z belongs to client i(z) = floor(z*I/Z) (each client has Z/I consecutive sources)."""
     return (np.arange(Z) * I) // Z
 
 
 def shard_of_source(Z: int, K: int) -> np.ndarray:
-    """Nguồn z được định tuyến vào shard φ(z) = z mod K (nguồn của một client trải trên nhiều shard)."""
+    """Source z is routed to shard phi(z) = z mod K (sources of a client are spread across multiple shards)."""
     return np.arange(Z) % K
 
 
@@ -35,7 +35,7 @@ def shard_of_source(Z: int, K: int) -> np.ndarray:
 def _load_trace(path: str) -> np.ndarray:
     df = pd.read_parquet(resolve_path(path))
     arr = df.to_numpy(dtype=float)
-    keep = arr.mean(axis=0) > 0.01                      # bỏ nguồn gần như không có lưu lượng
+    keep = arr.mean(axis=0) > 0.01                      # drop sources with almost no traffic
     return arr[:, keep]
 
 
@@ -48,8 +48,9 @@ def _smooth(x: np.ndarray, w: int) -> np.ndarray:
 
 @lru_cache(maxsize=16)
 def _active_offsets(path: str, length: int, step: int = 30, min_active: float = 0.5) -> np.ndarray:
-    """Các độ lệch (bước ``step`` s) mà cửa sổ dài ``length`` nằm trong đoạn trace có lưu lượng: ≥ min_active
-    số giây có tx (trace TON_IoT có những khoảng trống dài giữa các phiên thu)."""
+    """Offsets (in ``step`` s steps) where a window of length ``length`` falls within a segment of the trace that
+    has traffic: >= min_active fraction of seconds with tx (the TON_IoT trace has long gaps between capture
+    sessions)."""
     tr = _load_trace(path)
     act = (tr.sum(axis=1) > 0).astype(float)
     cs = np.concatenate([[0.0], np.cumsum(act)])
@@ -61,10 +62,10 @@ def _active_offsets(path: str, length: int, step: int = 30, min_active: float = 
 
 def trace_multipliers(path: str, T: int, Z: int, rng: np.random.Generator, smooth: int, cap: float,
                       floor: float = 0.25) -> np.ndarray:
-    """Hệ số cường độ (T, Z) từ trace: cùng một độ lệch thời gian cho mọi nguồn (bùng nổ tương quan như
-    trong dữ liệu thật), nguồn z dùng cột z mod số_cột. Mỗi cột: làm trơn, chuẩn hóa x = c/mean(c), trộn nền
-    m = floor + (1−floor)·x (nguồn thưa vẫn có lưu lượng nền), rồi lặp "chặn trên cap → chuẩn hóa trung bình 1"
-    để có mean = 1 và max ≤ cap."""
+    """Intensity multipliers (T, Z) from the trace: the same time offset for every source (bursts correlated
+    as in the real data), source z uses column z mod num_columns. Per column: smooth, normalize x = c/mean(c),
+    blend in a floor m = floor + (1-floor)*x (so sparse sources still have baseline traffic), then iterate
+    "clip to cap -> renormalize to mean 1" to get mean = 1 and max <= cap."""
     tr = _load_trace(path)
     span = tr.shape[0]
     offs = _active_offsets(path, T + 2 * smooth)
@@ -96,7 +97,7 @@ def markov_onoff(T: int, p_on_off: float, p_off_on: float, rng: np.random.Genera
 
 
 class Workload:
-    """Chuỗi đến sinh trước cho T slot: ``tx[t, z]`` và ``inf[t, p]`` (p=0 cao, p=1 thấp)."""
+    """Pre-generated arrival sequence for T slots: ``tx[t, z]`` and ``inf[t, p]`` (p=0 high, p=1 low)."""
 
     def __init__(self, cfg, rate_tx: float, T: int, seed: int):
         w, inf, K = cfg.workload, cfg.inference, cfg.chain.K
@@ -122,7 +123,7 @@ class Workload:
                 mult[t0:t0 + w.hot.period, shard == hs] *= w.hot.mult
         self.intensity = base[None, :] * mult
         self.tx = rng.poisson(self.intensity).astype(np.int64)
-        # suy luận
+        # inference
         lam_h = inf.rate * inf.high_frac * cfg.time.delta
         lam_l = inf.rate * (1 - inf.high_frac) * cfg.time.delta
         self.burst = np.zeros(T, dtype=bool)

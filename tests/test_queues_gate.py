@@ -1,4 +1,4 @@
-"""T-SIM-queue (hàng đợi FIFO theo tuổi, C6/C14) và T-GATE-* (cổng admission, C7, R5)."""
+"""T-SIM-queue (FIFO age-based queue, C6/C14) and T-GATE-* (admission gate, C7, R5)."""
 import numpy as np
 import pytest
 from hypothesis import given, settings
@@ -21,16 +21,16 @@ def test_T_SIM_01_largest_remainder_sums(w, total):
 
 def test_T_SIM_02_agequeue_fifo_and_ttl():
     q = AgeQueue(2, 3)
-    q.add(np.array([5, 1]))          # tuổi 0
+    q.add(np.array([5, 1]))          # age 0
     q.age_step()
     q.add(np.array([2, 2]))
-    taken = q.take_oldest([0, 1], 6)  # lấy tuổi 1 trước (6 phần tử), rồi tuổi 0
+    taken = q.take_oldest([0, 1], 6)  # take age 1 first (6 items), then age 0
     assert taken[:, 1].tolist() == [5, 1] and taken.sum() == 6
     assert q.head.tolist() == [5, 1]
     q.age_step()
     q.age_step()
     assert q.total() == 4 and q.oldest_age() == 2
-    assert q.age_step().tolist() == [2, 2]          # phần tử tuổi L−1 = 2 hết hạn
+    assert q.age_step().tolist() == [2, 2]          # items of age L-1 = 2 expire
     assert q.total() == 0 and q.head.tolist() == [7, 3] and q.tail.tolist() == [7, 3]
     assert q.oldest_age() == -1
     with pytest.raises(ValueError):
@@ -41,7 +41,7 @@ def test_T_SIM_02_agequeue_fifo_and_ttl():
 @given(st.lists(st.tuples(st.lists(st.integers(0, 9), min_size=3, max_size=3), st.integers(0, 15)),
                 min_size=1, max_size=25))
 def test_T_SIM_03_queue_conservation_and_contiguity(ops):
-    """Bảo toàn: đã thêm = còn lại + đã lấy + hết hạn; head luôn = tail − số còn lại (FIFO liên tục)."""
+    """Conservation: added = remaining + taken + expired; head always = tail - remaining count (continuous FIFO)."""
     q = AgeQueue(3, 4)
     added = taken = expired = 0
     for arr, n in ops:
@@ -66,8 +66,8 @@ def test_T_SIM_04_take_per_owner():
 def test_T_GATE_01_only_finalized_data_trainable():
     g = AdmissionGate(I=2, L_D=3, client_of_source=np.array([0, 0, 1]), kappa=32)
     U, _ = g.train(np.array([1e6, 1e6]))
-    assert U.sum() == 0                                   # chưa finalize → không có gì để train
-    adm = g.admit(np.array([1, 2, 1]))                    # tx finalize theo nguồn
+    assert U.sum() == 0                                   # nothing finalized yet -> nothing to train
+    adm = g.admit(np.array([1, 2, 1]))                    # tx finalize by source
     assert adm.tolist() == [96, 32]
     U, _ = g.train(np.array([50, 100]))
     assert U.tolist() == [50, 32]

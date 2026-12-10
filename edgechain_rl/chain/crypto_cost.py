@@ -1,7 +1,7 @@
-"""Chi phí mật mã đo thật (R4): thời gian verify chữ ký và kích thước tx theo lược đồ chữ ký.
+"""Measured crypto cost (R4): signature verification time and transaction size by signature scheme.
 
-Nguồn: data/pqc_benchmark.csv (liboqs 0.15 / OpenSSL trên Apple M1 Pro, trung vị 20 000 lần verify)
-và data/hash_cost.csv (SHA-256 lô κ mẫu, đo bằng scripts/prepare_data.py).
+Source: data/pqc_benchmark.csv (liboqs 0.15 / OpenSSL on Apple M1 Pro, median of 20,000 verifications)
+and data/hash_cost.csv (SHA-256 of kappa sample batches, measured with scripts/prepare_data.py).
 """
 from __future__ import annotations
 
@@ -16,13 +16,13 @@ from ..config import DATA_DIR
 
 @dataclass(frozen=True)
 class SchemeCost:
-    """Thông số một lược đồ chữ ký (đơn vị: micro-giây trên lõi M1, byte)."""
+    """Parameters of a signature scheme (units: microseconds on M1 core, bytes)."""
     name: str
-    verify_us: float       # trung vị thời gian verify một chữ ký
-    sig_bytes: int         # kích thước chữ ký
-    pk_bytes: int          # kích thước khóa công khai
-    tx_bytes: int          # kích thước tx trên đường truyền (metadata 232 B + chữ ký)
-    pq_secure: bool        # an toàn hậu lượng tử?
+    verify_us: float       # median verification time for one signature
+    sig_bytes: int         # signature size
+    pk_bytes: int          # public key size
+    tx_bytes: int          # transaction size on the wire (232 B metadata + signature)
+    pq_secure: bool        # post-quantum secure?
 
 
 @lru_cache(maxsize=None)
@@ -39,7 +39,7 @@ def load_schemes(path: str = str(DATA_DIR / "pqc_benchmark.csv")) -> Dict[str, S
 def get_scheme(name: str) -> SchemeCost:
     s = load_schemes()
     if name not in s:
-        raise KeyError(f"lược đồ chữ ký không có trong pqc_benchmark.csv: {name}; có: {sorted(s)}")
+        raise KeyError(f"signature scheme not found in pqc_benchmark.csv: {name}; available: {sorted(s)}")
     return s[name]
 
 
@@ -49,16 +49,16 @@ def hash_us_per_kib(path: str = str(DATA_DIR / "hash_cost.csv")) -> float:
 
 
 def verify_cost_s(scheme: str, kappa: int, sample_bytes: int) -> float:
-    """c^V (giây lõi M1) cho một tx: verify chữ ký + băm kiểm tra lô κ mẫu (C4)."""
+    """c^V (seconds, M1 core) for one tx: signature verification + hashing to check a batch of kappa samples (C4)."""
     s = get_scheme(scheme)
     return (s.verify_us + hash_us_per_kib() * kappa * sample_bytes / 1024.0) * 1e-6
 
 
 @lru_cache(maxsize=None)
 def train_cost_s(batch: int = 16, path: str = str(DATA_DIR / "train_cost.csv")) -> float:
-    """c^L (giây lõi M1) cho một mẫu, một epoch (MLP 71-64-32-10, torch CPU, đo thật)."""
+    """c^L (seconds, M1 core) for one sample, one epoch (MLP 71-64-32-10, torch CPU, measured)."""
     df = pd.read_csv(path)
     row = df[df["batch"] == batch]
     if row.empty:
-        raise KeyError(f"không có batch={batch} trong train_cost.csv")
+        raise KeyError(f"no batch={batch} in train_cost.csv")
     return float(row["train_us_per_sample_median"].iloc[0]) * 1e-6

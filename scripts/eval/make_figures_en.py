@@ -1,5 +1,5 @@
-"""(EN) Hình kết quả từ dữ liệu đã lưu (results/*.csv, out/summary_*.csv). Chạy trong kernel đã nạp figure-style
-(apply_figure_style); nếu không có, dùng rcParams tương đương."""
+"""(EN) Result figures from saved data (results/*.csv, out/summary_*.csv). Run in a kernel that has loaded figure-style
+(apply_figure_style); if unavailable, use equivalent rcParams."""
 from pathlib import Path
 import numpy as np, pandas as pd
 import matplotlib as mpl
@@ -35,7 +35,7 @@ def col(p):
     return ACC if p.startswith("PPO") else GREY
 
 
-# 1. Đường cong học
+# 1. Learning curve
 fig, ax = plt.subplots(figsize=(W, 2.6))
 bins = np.arange(0, 400_001, 20_000)
 curves = []
@@ -55,7 +55,7 @@ ax.text(x[-1], C.mean(axis=1).iloc[-1], "  Mean of 3 agents", color=ACC, va="cen
 ax.set_xlim(0, 480); ax.margins(y=0.05)
 save(fig, "fig1_learning_curve")
 
-# 2. Tổng phần thưởng theo chính sách, mỗi kịch bản một ô
+# 2. Total reward by policy, one panel per scenario
 fig, axes = plt.subplots(1, 5, figsize=(W, 2.5), sharey=True, gridspec_kw={"wspace": 0.08})
 for ax, sc in zip(axes, SC):
     m = [sm.loc[(sc, p), "total_reward_mean"] for p in POLS]; c = [sm.loc[(sc, p), "total_reward_ci95"] for p in POLS]
@@ -70,7 +70,7 @@ axes[0].set_yticks(np.arange(len(POLS))[::-1]); axes[0].set_yticklabels(POLS)
 fig.supxlabel("Total reward (mean ± 95% CI, 20 seeds)", fontsize=9, y=-0.06)
 save(fig, "fig2_reward_main")
 
-# 3. Tác vụ đã xử lý theo loại: PPO so với FIXED (%), S3 và S4
+# 3. Tasks processed by type: PPO versus FIXED (%), S3 and S4
 TASKS = [("tx_finalized", "Finalized transactions"), ("samples_trained", "Trained samples"), ("client_rounds_ok", "Clients completing FL rounds"),
          ("inf_on_time_high", "On-time inference (high)"), ("inf_on_time_low", "On-time inference (low)")]
 fig, axes = plt.subplots(1, 2, figsize=(W, 2.3), sharey=True, gridspec_kw={"wspace": 0.1})
@@ -86,7 +86,7 @@ axes[0].set_yticks(np.arange(len(TASKS))[::-1]); axes[0].set_yticklabels([n for 
 fig.supxlabel("PPO relative to FIXED (%, mean of 20 seeds)", fontsize=9, y=-0.05)
 save(fig, "fig3_tasks_S3_S4")
 
-# 4. Tỉ lệ trễ hạn suy luận theo ưu tiên, S4
+# 4. Inference deadline-miss rate by priority, S4
 fig, axes = plt.subplots(1, 2, figsize=(W, 2.3), sharey=True, gridspec_kw={"wspace": 0.1})
 for ax, (k, name) in zip(axes, [("miss_rate_high", "(a) High priority"), ("miss_rate_low", "(b) Low priority")]):
     m = [100 * sm.loc[("S4", p), f"{k}_mean"] for p in POLS]; c = [100 * sm.loc[("S4", p), f"{k}_ci95"] for p in POLS]
@@ -99,7 +99,7 @@ axes[0].set_yticks(np.arange(len(POLS))[::-1]); axes[0].set_yticklabels(POLS)
 fig.supxlabel("Deadline-miss rate, S4 (%, mean ± 95% CI; lower is better)", fontsize=9, y=-0.05)
 save(fig, "fig4_deadline_S4")
 
-# 5. Mức sử dụng tài nguyên theo vai trò / mục đích, S4, PPO vs FIXED
+# 5. Resource utilization by role/purpose, S4, PPO vs FIXED
 fig, axes = plt.subplots(1, 2, figsize=(W, 2.2), gridspec_kw={"wspace": 0.35})
 for ax, keys, title in [(axes[0], [("util_cpu_V", "Verification"), ("util_cpu_L", "Training"), ("util_cpu_I", "Inference")], "(a) CPU by role"),
                         (axes[1], [("util_bw_C", "Consensus"), ("util_bw_U", "FL upload"), ("util_bw_I", "Inference")], "(b) Bandwidth by use")]:
@@ -114,7 +114,7 @@ for ax, keys, title in [(axes[0], [("util_cpu_V", "Verification"), ("util_cpu_L"
 axes[0].legend(frameon=False, loc="upper left")
 save(fig, "fig5_utilisation_S4")
 
-# 6. Chuỗi thời gian S4 seed 1000 (cả episode): tải suy luận ưu tiên cao, phần CPU cho suy luận, trễ hạn tích lũy
+# 6. S4 time series, seed 1000 (full episode): high-priority inference load, CPU share for inference, cumulative deadline misses
 ts = pd.read_csv(R / "ts_S4_seed1000.csv")
 f = ts[ts.policy == "FIXED"].set_index("t")
 fig, axes = plt.subplots(3, 1, figsize=(W, 4.6), sharex=True, gridspec_kw={"hspace": 0.38})
@@ -137,7 +137,7 @@ for k_, ax_ in enumerate(axes):
     ax_.set_title(f"({'abc'[k_]})", loc="left")
 save(fig, "fig6_timeseries_S4")
 
-# 7. Quét K
+# 7. K sweep
 fig, axes = plt.subplots(1, 2, figsize=(W, 2.4), sharey=True, gridspec_kw={"wspace": 0.08})
 Ks = [1, 2, 3, 4, 6, 8]
 for ax, rr, lab in [(axes[0], "0.7", "(a) 807 transactions/s (ρ = 0.7)"), (axes[1], "1.0", "(b) 1153 transactions/s (ρ = 1.0)")]:
@@ -150,7 +150,7 @@ for ax, rr, lab in [(axes[0], "0.7", "(a) 807 transactions/s (ρ = 0.7)"), (axes
 axes[0].set_ylabel("Total utility (millions)")
 save(fig, "fig7_sweep_K")
 
-# 8. Quét m (K = 3) và chính sách chọn ủy ban (K = 4)
+# 8. m sweep (K = 3) and committee selection policy (K = 4)
 fig, axes = plt.subplots(1, 2, figsize=(W, 2.3), gridspec_kw={"wspace": 0.3, "width_ratios": [1.2, 1]})
 a = axes[0]
 ms = [4, 7, 10]; keys = [("K", "K3_r0.7"), ("m", "K3_m7"), ("m", "K3_m10")]
@@ -172,7 +172,7 @@ b.set_xticks([0, 1]); b.set_xticklabels([p[0] for p in pairs]); b.set_title("(b)
 b.set_ylim(0, 72); b.legend(frameon=False, loc="upper right", ncol=1)
 save(fig, "fig8_sweep_m_committee")
 
-# 9. Lược đồ chữ ký
+# 9. Signature schemes
 SCH = ["ECDSA-P256", "Falcon-512", "ML-DSA-44", "SLH-DSA-SHA2-128s", "SLH-DSA-SHA2-128f"]
 SCHN = ["ECDSA-P256", "Falcon-512", "ML-DSA-44", "SLH-DSA-SHA2-\n128s", "SLH-DSA-SHA2-\n128f"]
 fig, axes = plt.subplots(2, 1, figsize=(W, 3.4), sharex=True, gridspec_kw={"hspace": 0.35})
@@ -187,7 +187,7 @@ for ax, k, sc_, lab, fmt in [(axes[0], "util_bw_C", 100, "Share of total\nbandwi
 axes[0].set_title("(a) Consensus bandwidth", loc="left"); axes[1].set_title("(b) Finalized transactions in 600 s", loc="left")
 save(fig, "fig9_pqc_schemes")
 
-# 10. Quét tải
+# 10. Load sweep
 fig, ax = plt.subplots(figsize=(W, 2.6))
 rhos = [0.5, 0.7, 0.9, 1.1, 1.3]
 for p, cc, ls in [("PPO", ACC, "-"), ("FIXED", DARK, "-"), ("FIXED-0.7", DARK, ":"), ("GREEDY", GREY, "-"), ("RANDOM", GREY, "--")]:

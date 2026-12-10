@@ -1,14 +1,14 @@
-"""Hàm lợi ích của người vận hành u(t) (R12, đặc tả §2.3) — cùng một hàm cho RL và mọi baseline.
+"""Operator utility function u(t) (R12, spec §2.3) -- the same function for RL and all baselines.
 
-u(t) = w_V·Σ_s κ·G_s(t)                       (dữ liệu IoT finalize trên từng shard → shard trong mục tiêu)
-     + w_L·Σ_i U_i(t)                          (mẫu đã admit được train)
-     + Σ_p w_I^p·S^p(t)                        (suy luận đúng hạn theo lớp ưu tiên)
-     + w_U·Σ_i ζ_{i,r}·1{cuối round}           (update ghi trên FL sidechain → sidechain trong mục tiêu)
-     − λ_X·(κ·Σ_s X^Q_s(t) + Σ_i X^D_i(t))     (tx/mẫu hết hạn; tx quy đổi thành κ mẫu để cùng đơn vị)
-     − Σ_p λ_I^p·M^p(t)                        (suy luận trễ hạn)
-     − λ_R·Σ_i z_{i,r}(1−ζ_{i,r})·1{cuối round} (client tham gia nhưng không hoàn thành)
-     − η·sw(t)                                 (số node đổi vai trò)
-Phần thưởng RL: r_t = u(t) / u_scale. Accuracy KHÔNG có trong u (R22).
+u(t) = w_V*Sum_s kappa*G_s(t)                 (IoT data finalized per shard -> shard in objective)
+     + w_L*Sum_i U_i(t)                        (admitted samples trained)
+     + Sum_p w_I^p*S^p(t)                      (on-time inference by priority class)
+     + w_U*Sum_i zeta_{i,r}*1{end of round}    (updates written on FL sidechain -> sidechain in objective)
+     - lambda_X*(kappa*Sum_s X^Q_s(t) + Sum_i X^D_i(t))  (expired tx/samples; tx converted to kappa samples for unit consistency)
+     - Sum_p lambda_I^p*M^p(t)                 (late inference)
+     - lambda_R*Sum_i z_{i,r}(1-zeta_{i,r})*1{end of round}  (client participated but did not complete)
+     - eta*sw(t)                               (number of nodes that switched roles)
+Reward RL: r_t = u(t) / u_scale. Accuracy is NOT part of u (R22).
 """
 from __future__ import annotations
 
@@ -20,20 +20,20 @@ import numpy as np
 
 @dataclass
 class SlotOutcome:
-    G: np.ndarray                       # tx finalize theo shard
-    U: np.ndarray                       # mẫu train theo client
-    served: np.ndarray                  # [cao, thấp] phục vụ đúng hạn
-    missed: np.ndarray                  # [cao, thấp] trễ hạn
-    XQ: int = 0                         # tx hết hạn (Q và P)
-    XD: int = 0                         # mẫu đã admit hết hạn
-    sw: int = 0                         # số lần đổi vai trò
+    G: np.ndarray                       # finalized tx per shard
+    U: np.ndarray                       # trained samples per client
+    served: np.ndarray                  # [high, low] served on time
+    missed: np.ndarray                  # [high, low] missed deadline
+    XQ: int = 0                         # expired tx (Q and P)
+    XD: int = 0                         # expired admitted samples
+    sw: int = 0                         # number of role switches
     round_end: bool = False
     zeta: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
     z: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=bool))
 
 
 def utility(o: SlotOutcome, rw, kappa: int) -> Dict[str, float]:
-    """Trả về dict các thành phần và tổng ``u``."""
+    """Return a dict of components and the total ``u``."""
     c = {
         "u_verify": rw.w_V * kappa * float(np.sum(o.G)),
         "u_train": rw.w_L * float(np.sum(o.U)),
@@ -49,7 +49,7 @@ def utility(o: SlotOutcome, rw, kappa: int) -> Dict[str, float]:
 
 
 def default_u_scale(cfg, theta: float) -> float:
-    """u_scale = giá trị finalize toàn bộ năng lực danh định trong một slot (r_t ~ O(1))."""
+    """u_scale = value of finalizing full nominal capacity in one slot (r_t ~ O(1))."""
     if cfg.reward.u_scale:
         return float(cfg.reward.u_scale)
     return max(1.0, cfg.reward.w_V * cfg.workload.kappa * theta * cfg.time.delta)

@@ -1,1 +1,1 @@
-"""Tác tử học tăng cường: môi trường Gymnasium, PPO/DQN, huấn luyện."""
+"""Reinforcement learning agent: Gymnasium environment, PPO/DQN, training."""

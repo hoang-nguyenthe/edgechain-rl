@@ -1,4 +1,4 @@
-# S2 — bùng nổ theo trace thật TON_IoT (10 nguồn mạng, 1 s), tải trung bình ρ = 0.8.
+# S2 — burst based on real TON_IoT trace (10 network sources, 1 s), average load ρ = 0.8.
 base: S1.yaml
 name: S2
 workload: {process: trace, load: 0.8}

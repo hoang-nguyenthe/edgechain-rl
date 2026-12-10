@@ -1,5 +1,5 @@
-# S3 — quá tải + shard nóng: ρ = 1.0 và một shard nhận gấp 3 lần (đổi shard nóng mỗi 100 slot)
-#      → tải thực ≈ 1.5 năng lực danh định, lệch shard.
+# S3 — overload + hot shard: rho = 1.0 and one shard receives 3x load (hot shard changes every 100 slots)
+#      -> actual load ~= 1.5x nominal capacity, shard skew.
 base: S1.yaml
 name: S3
 workload:

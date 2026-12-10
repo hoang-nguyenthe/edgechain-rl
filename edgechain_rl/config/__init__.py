@@ -1,4 +1,4 @@
-"""Nạp/ghi cấu hình YAML, gộp với mặc định, băm cấu hình (R15, R17)."""
+"""Load/save YAML config, merge with defaults, hash config (R15, R17)."""
 from __future__ import annotations
 
 import copy
@@ -23,13 +23,13 @@ __all__ = ["Config", "TimeCfg", "NodesCfg", "ChainCfg", "BandwidthCfg", "Workloa
 
 
 def _build(cls, data: Dict[str, Any]):
-    """Tạo dataclass ``cls`` từ dict, đệ quy cho trường con; báo lỗi nếu có khóa lạ."""
+    """Build dataclass ``cls`` from dict, recursively for nested fields; raise an error if there are unknown keys."""
     if data is None:
         return cls()
     names = {f.name: f for f in dataclasses.fields(cls)}
     unknown = set(data) - set(names)
     if unknown:
-        raise ValueError(f"khóa cấu hình không hợp lệ trong {cls.__name__}: {sorted(unknown)}")
+        raise ValueError(f"invalid config key(s) in {cls.__name__}: {sorted(unknown)}")
     kwargs = {}
     defaults = cls()
     for k, v in data.items():
@@ -42,7 +42,7 @@ def _build(cls, data: Dict[str, Any]):
 
 
 def config_from_dict(d: Dict[str, Any]) -> Config:
-    """Dict (có thể thiếu khóa) → Config đã kiểm tra hợp lệ."""
+    """Dict (possibly missing keys) -> validated Config."""
     d = dict(d or {})
     d.pop("base", None)
     return _build(Config, d).validate()
@@ -63,7 +63,7 @@ def _deep_merge(a: Dict[str, Any], b: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def resolve_path(p: Union[str, Path]) -> Path:
-    """Đường dẫn tương đối được hiểu theo gốc repo (để chạy được từ thư mục bất kỳ)."""
+    """Relative paths are resolved against the repo root (so it works when run from any directory)."""
     p = Path(p)
     if p.is_absolute() or p.exists():
         return p
@@ -74,14 +74,14 @@ def _load_yaml_dict(path: Path) -> Dict[str, Any]:
     with open(path, "r", encoding="utf-8") as fh:
         d = yaml.safe_load(fh) or {}
     base = d.get("base")
-    if base:                                   # kế thừa: base: S1.yaml
+    if base:                                   # inheritance: base: S1.yaml
         bpath = (path.parent / base) if not Path(base).is_absolute() else Path(base)
         d = _deep_merge(_load_yaml_dict(bpath), {k: v for k, v in d.items() if k != "base"})
     return d
 
 
 def load_config(path_or_name: Union[str, Path]) -> Config:
-    """Nạp cấu hình từ file YAML hoặc tên kịch bản (``S1``…``S5``) trong configs/."""
+    """Load config from a YAML file or a scenario name (``S1``...``S5``) in configs/."""
     p = Path(path_or_name)
     if not p.suffix and not p.exists():
         p = CONFIG_DIR / f"{path_or_name}.yaml"
@@ -95,7 +95,7 @@ def save_config(cfg: Config, path: Union[str, Path]) -> None:
 
 
 def config_hash(cfg: Config, n: int = 12) -> str:
-    """Băm SHA-256 của cấu hình dạng JSON chuẩn tắc (không gồm seed) — khóa lưu trữ (R17)."""
+    """SHA-256 hash of the config as canonical JSON (excluding seed) -- storage key (R17)."""
     d = config_to_dict(cfg)
     d.pop("seed", None)
     s = json.dumps(d, sort_keys=True, separators=(",", ":"))
@@ -103,7 +103,7 @@ def config_hash(cfg: Config, n: int = 12) -> str:
 
 
 def with_overrides(cfg: Config, **dotted: Any) -> Config:
-    """Bản sao cấu hình với các khóa dạng 'chain.K'=8 được ghi đè."""
+    """Copy of the config with dotted keys like 'chain.K'=8 overridden."""
     d = config_to_dict(cfg)
     for key, val in dotted.items():
         parts = key.replace("__", ".").split(".")

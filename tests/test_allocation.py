@@ -1,4 +1,4 @@
-"""T-ALLOC-*: phân bổ node (R6, R7): một vai trò, eligibility, khóa chuyển vai trò, AGG, consensus."""
+"""T-ALLOC-*: node allocation (R6, R7): single role, eligibility, role switch lock, AGG, consensus."""
 import numpy as np
 import pytest
 from hypothesis import given, settings
@@ -33,11 +33,11 @@ def test_T_ALLOC_01_pool_and_committees(pool):
     assert pool.N == 40 and sorted(set(pool.F)) == [0.5, 1.0, 2.0]
     assert np.sum(pool.committee >= 0) == 4 * 4 + 4 and len(pool.workers()) == 20
     for k in range(5):
-        assert len(pool.committee_members(k)) == 4          # C15: mỗi ủy ban m = 4 = 3f+1
+        assert len(pool.committee_members(k)) == 4          # C15: each committee m = 4 = 3f+1
     assert pool.elig_V.any(axis=1).all() and pool.elig_L.sum(axis=1).tolist() == [2] * 40
     c0 = pool.committee.copy()
     pool.select_committees(1, 0)
-    assert not np.array_equal(c0, pool.committee)           # xoay ủy ban theo epoch
+    assert not np.array_equal(c0, pool.committee)           # rotate committee per epoch
     assert vrf_score(0, 1, 3) == vrf_score(0, 1, 3)
 
 
@@ -61,21 +61,21 @@ def test_T_ALLOC_switch_lock_and_count(pool):
     r, tg, lk = _start(pool)
     a0 = dispatch(pool, r, tg, lk, SlotAction(cpu=(1, 2, 2)), _ctx(t=0, initial=True), h=1)
     a1 = dispatch(pool, a0.role, a0.target, a0.lock_until, SlotAction(cpu=(1, 2, 2)), _ctx(t=1), h=1)
-    assert a1.switches == 0 and np.array_equal(a1.role, a0.role)          # giữ vai trò cũ
+    assert a1.switches == 0 and np.array_equal(a1.role, a0.role)          # keep old role
     a2 = dispatch(pool, a1.role, a1.target, a1.lock_until, SlotAction(cpu=(0, 1, 4)), _ctx(t=2), h=2)
     moved = a2.role != a1.role
     assert a2.switches == moved.sum() > 0
-    assert not a2.serving[moved].any() and (a2.lock_until[moved] == 4).all()   # khóa h = 2 slot (C3)
+    assert not a2.serving[moved].any() and (a2.lock_until[moved] == 4).all()   # lock h = 2 slots (C3)
     check_assignment(pool, a2, 2)
     a3 = dispatch(pool, a2.role, a2.target, a2.lock_until, SlotAction(cpu=(1, 2, 2)), _ctx(t=3), h=2)
-    assert np.array_equal(a3.role[moved], a2.role[moved])                   # đang khóa: giữ vai trò mới
+    assert np.array_equal(a3.role[moved], a2.role[moved])                   # still locked: keep new role
     assert not a3.serving[moved].any()
     a4 = dispatch(pool, a3.role, a3.target, a3.lock_until, SlotAction(cpu=(0, 1, 4)), _ctx(t=4), h=2)
     assert a4.serving[moved].all()
 
 
 def test_T_ALLOC_switch_into_consensus_counted(pool):
-    """Sau slot 0, mọi lần đổi loại vai trò đều tính sw (kể cả vào ủy ban khi xoay epoch), nhưng không khóa."""
+    """After slot 0, every role type change counts as sw (including joining committee on epoch rotation), but does not lock."""
     r, tg, lk = _start(pool)
     a0 = dispatch(pool, r, tg, lk, SlotAction(), _ctx(t=0, initial=True), h=1)
     old = pool.committee.copy()
@@ -99,7 +99,7 @@ def test_T_ALLOC_05_shard_modes_follow_signal(pool):
     a = dispatch(pool, r, tg, lk, SlotAction(cpu=(1, 0, 0), shard_mode=0), _ctx(t=0, initial=True), h=1)
     v = (a.role == Role.VERIFY) & a.serving
     per = np.bincount(a.target[v], minlength=4)
-    assert per[0] >= per[2] >= per[3] and per[0] > per[1]          # theo backlog Q = [100, 0, 50, 10]
+    assert per[0] >= per[2] >= per[3] and per[0] > per[1]          # follows backlog Q = [100, 0, 50, 10]
 
 
 @settings(max_examples=40, deadline=None)

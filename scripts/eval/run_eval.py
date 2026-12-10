@@ -1,5 +1,5 @@
-"""Đánh giá cuối theo eval_protocol.md. Dùng: python run_eval.py <group> [--workers N]
-group: main | K | m | pqc | load | all. Kết quả: results/<group>.csv (mỗi dòng một lần chạy)."""
+"""Final evaluation according to eval_protocol.md. Usage: python run_eval.py <group> [--workers N]
+group: main | K | m | pqc | load | all. Result: results/<group>.csv (one row per run)."""
 import argparse, os, sys, time
 from pathlib import Path
 EV = Path(__file__).resolve().parents[1]
@@ -29,7 +29,7 @@ def get_policy(name):
 
 
 class Fixed07:
-    """FIXED với phân bổ tính tại ρ = 0.7 (triển khai tĩnh), giữ nguyên ở mọi mức tải (chỉ dùng ở quét tải)."""
+    """FIXED with allocation computed at rho = 0.7 (static deployment), kept unchanged at every load level (only used in the load sweep)."""
     name = "FIXED-0.7"
 
     def reset(self, sim, seed=0):
@@ -111,7 +111,7 @@ if __name__ == "__main__":
     import multiprocessing as mp
     for g in groups:
         J = jobs_for(g)
-        J.sort(key=lambda j: j["policy"])          # cùng chính sách liền nhau → tận dụng cache
+        J.sort(key=lambda j: j["policy"])          # same policy adjacent -> takes advantage of cache
         if a.limit:
             J = J[: a.limit]
         t0 = time.time()

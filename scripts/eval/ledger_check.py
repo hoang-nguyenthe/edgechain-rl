@@ -1,4 +1,4 @@
-"""Toàn vẹn sổ cái (giao thức §6): chạy có ledger, lưu SQLite, kiểm tra bằng CLI + thử giả mạo theo chương trình."""
+"""Ledger integrity (protocol §6): run with ledger, save to SQLite, verify via CLI + programmatic tamper tests."""
 import copy, subprocess, sys, os
 from pathlib import Path
 EV = Path(__file__).resolve().parents[1]
@@ -29,9 +29,9 @@ for sc in ["S1", "S2", "S3", "S4", "S5"]:
             counts["tx"] += sum(int(r["n_tx"]) for r in rows if r["kind"] == "iot")
             cp = subprocess.run([sys.executable, "-m", "edgechain_rl", "verify-ledger", "--results", str(store_dir),
                                  "--run-id", rid, "--tamper-demo"], capture_output=True, text=True, env=env, cwd=str(REPO))
-            ok = cp.returncode == 0 and "PHÁT HIỆN SAI LỆCH" in cp.stdout
+            ok = cp.returncode == 0 and "TAMPERING DETECTED" in cp.stdout
             counts["cli_ok"] += int(cp.returncode == 0)
-            # thử giả mạo theo chương trình
+            # programmatic tamper tests
             tests = {}
             iot = [i for i, b in enumerate(rows) if b["kind"] == "iot" and b["n_tx"] > 0]
             fl = [i for i, b in enumerate(rows) if b["kind"] != "iot"]
@@ -41,8 +41,8 @@ for sc in ["S1", "S2", "S3", "S4", "S5"]:
             b2 = copy.deepcopy(rows); b2[i]["proposer"] = int(b2[i]["proposer"]) + 1; tests["iot_header_proposer"] = b2
             b3 = copy.deepcopy(rows); b3[i]["slot"] = int(b3[i]["slot"]) + 1; tests["iot_header_slot"] = b3
             j = next(k for k in iot if k > i and rows[k]["chain"] == rows[i]["chain"])
-            # đảo thứ tự hai block trong chuỗi: hoán đổi nội dung giữa hai height (giữ trường height).
-            # (Chỉ đảo thứ tự DÒNG lưu trữ không phải giả mạo: bộ kiểm tra sắp theo height.)
+            # reorder two blocks in the chain: swap content between two heights (keep height field).
+            # (Just reordering the stored ROWS is not tampering: the verifier sorts by height.)
             b4 = copy.deepcopy(rows)
             hi, hj = b4[i]["height"], b4[j]["height"]
             b4[i], b4[j] = b4[j], b4[i]
@@ -57,7 +57,7 @@ for sc in ["S1", "S2", "S3", "S4", "S5"]:
                     if isinstance(rec, list):
                         rec[-1] = (rec[-1] + 1) if isinstance(rec[-1], (int, float)) else str(rec[-1]) + "x"
                     elif isinstance(rec, dict):
-                        rec["n_samples"] = int(rec.get("n_samples", 0)) + 1000   # khai khống số mẫu của update
+                        rec["n_samples"] = int(rec.get("n_samples", 0)) + 1000   # inflate the sample count of the update
                     tests["fl_record_edit"] = b5
                 b6 = copy.deepcopy(rows); del b6[f]; tests["fl_delete_block"] = b6
             det = {}
@@ -67,14 +67,14 @@ for sc in ["S1", "S2", "S3", "S4", "S5"]:
                 counts["tamper_tests"] += 1; counts["tamper_detected"] += int(d)
             all_ok = all(r.ok for r in reps)
             lines.append(f"{rid} | {sc} {pname} seed {seed} | chains {len(reps)} ({'all OK' if all_ok else 'FAIL'}), "
-                         f"blocks {len(rows)}, CLI rc={cp.returncode}, CLI tamper-demo detected={'PHÁT HIỆN SAI LỆCH' in cp.stdout} | "
+                         f"blocks {len(rows)}, CLI rc={cp.returncode}, CLI tamper-demo detected={'TAMPERING DETECTED' in cp.stdout} | "
                          + ", ".join(f"{k}:{'detected' if v else 'MISSED'}" for k, v in det.items()))
             if sc == "S1" and pname == "FIXED" and seed == 1000:
                 sample_cli = cp.stdout
-hdr = ["Kiểm tra toàn vẹn sổ cái — EdgeChain-RL (giao thức §6)",
-       f"Mẫu: S1–S5 x {{PPO-s1, FIXED}} x seed {{1000, 1001}} = {counts['runs']} lần chạy, ledger=true, lưu SQLite ({store_dir.name}/results.db)",
-       "Tổng: " + ", ".join(f"{k}={v}" for k, v in counts.items()), ""]
-txt = "\n".join(hdr + lines + ["", "Ví dụ đầu ra CLI (S1, FIXED, seed 1000):", sample_cli])
+hdr = ["Ledger integrity check — EdgeChain-RL (protocol §6)",
+       f"Sample: S1-S5 x {{PPO-s1, FIXED}} x seed {{1000, 1001}} = {counts['runs']} runs, ledger=true, saved to SQLite ({store_dir.name}/results.db)",
+       "Total: " + ", ".join(f"{k}={v}" for k, v in counts.items()), ""]
+txt = "\n".join(hdr + lines + ["", "Example CLI output (S1, FIXED, seed 1000):", sample_cli])
 (EV / "out").mkdir(exist_ok=True)
 (EV / "out" / "ledger_check.txt").write_text(txt)
 print("\n".join(hdr))

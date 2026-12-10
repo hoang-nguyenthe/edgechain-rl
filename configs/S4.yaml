@@ -1,4 +1,4 @@
-# S4 — bùng nổ yêu cầu suy luận ưu tiên cao (×6 khi bùng nổ, chuỗi Markov), tx Poisson ρ = 0.7.
+# S4 — burst of high-priority inference requests (x6 during burst, Markov chain), Poisson tx rho = 0.7.
 base: S1.yaml
 name: S4
 inference: {process: burst, burst_mult: 6.0, burst_p_start: 0.03, burst_p_end: 0.15}

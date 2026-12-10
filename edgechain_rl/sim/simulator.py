@@ -1,18 +1,20 @@
-"""Bộ mô phỏng thời gian rời rạc (R1–R10, R13, C1–C16).
+"""Discrete-time simulator (R1-R10, R13, C1-C16).
 
-Thứ tự trong một slot t (mọi chính sách dùng chung):
- 1. Chính sách quan sát trạng thái đầu slot (đã gồm tx/yêu cầu đến tới hết slot t−1) và chọn ``SlotAction``.
- 2. Lớp an toàn: nâng ω^U/ω^C tối thiểu nếu cần cho hạn upload (C10) / ghi FL chain (C11); C12 chuẩn hóa.
- 3. Bộ điều phối gán vai trò node (C1–C3); khóa h slot khi đổi loại vai trò.
- 4. FINALIZE: mỗi shard finalize G_s ≤ min(P_s, μ_s) tx (C5) — block băm nối chuỗi được ghi vào sổ cái.
- 5. VERIFY: V_s = min(Q_s, Σ x_{n,s}F_nΔ/c^V) tx chuyển Q→P (C4, C6). (P(t+1)=P−G+V: tx vừa verify chưa
-    finalize trong cùng slot.)
- 6. TRAIN (chỉ trong pha train của round): U_i ≤ min(D_i, Σ y_{n,i}F_nΔ/(E c^L)) (C7, C8).
- 7. INFER: phục vụ lớp cao trước, giới hạn bởi CPU và băng thông ω^I W (C13).
- 8. Cổng admission: κ mẫu/tx vừa finalize vào D_i (C7).
- 9. Sự kiện round FL: upload (C10), AGG (C11), ghi FL chain, cuối round tính ζ (C9–C11).
-10. Hết hạn TTL (C14); yêu cầu suy luận quá hạn; tx/yêu cầu mới đến (C6, C16).
-11. Tính u(t) (§2.3) và ghi chuỗi thời gian.
+Order within a slot t (shared by all policies):
+ 1. The policy observes the state at the start of the slot (already including tx/requests arrived through the
+    end of slot t-1) and chooses a ``SlotAction``.
+ 2. Safety layer: raise omega^U/omega^C to the minimum needed for the upload deadline (C10) / FL chain commit
+    (C11) if necessary; C12 normalizes.
+ 3. The dispatcher assigns node roles (C1-C3); locks role-type changes for h slots.
+ 4. FINALIZE: each shard finalizes G_s <= min(P_s, mu_s) tx (C5) -- a chained hash block is written to the ledger.
+ 5. VERIFY: V_s = min(Q_s, Sum x_{n,s}F_nDelta/c^V) tx move from Q to P (C4, C6). (P(t+1)=P-G+V: tx just
+    verified but not finalized in the same slot.)
+ 6. TRAIN (only during the round's train phase): U_i <= min(D_i, Sum y_{n,i}F_nDelta/(E c^L)) (C7, C8).
+ 7. INFER: serve the high-priority class first, bounded by CPU and bandwidth omega^I W (C13).
+ 8. Admission gate: kappa samples per just-finalized tx into D_i (C7).
+ 9. FL round events: upload (C10), AGG (C11), write FL chain block, compute zeta at round end (C9-C11).
+10. TTL expiry (C14); expired inference requests; new tx/request arrivals (C6, C16).
+11. Compute u(t) (Sec. 2.3) and record the timeseries.
 """
 from __future__ import annotations
 
@@ -38,7 +40,7 @@ from .queues import AgeQueue
 
 
 class Simulator:
-    """Mô phỏng một kịch bản. ``record=True`` lưu chuỗi thời gian; ``strict=True`` kiểm tra ràng buộc mỗi slot."""
+    """Simulates one scenario. ``record=True`` stores the timeseries; ``strict=True`` checks constraints each slot."""
 
     def __init__(self, cfg, seed: int = 0, record: bool = True, ledger: bool = True, strict: bool = True,
                  horizon: Optional[int] = None):
@@ -59,10 +61,10 @@ class Simulator:
         self.sources_of_shard = [np.nonzero(self.shard_of == s)[0] for s in range(self.K)]
         self.W = cfg.bandwidth.W_mbps * 1e6
         self.R_node = cfg.nodes.R_node_mbps * 1e6
-        self.train_cap_per_F = cfg.time.delta / self.costs.c_L   # mẫu/slot cho F = 1
+        self.train_cap_per_F = cfg.time.delta / self.costs.c_L   # samples/slot for F = 1
         self.reset(seed)
 
-    # ================================================================== khởi tạo
+    # ================================================================== initialization
     def reset(self, seed: Optional[int] = None) -> None:
         if seed is not None:
             self.seed = int(seed)
@@ -95,14 +97,14 @@ class Simulator:
         self.rows: List[Dict] = []
         self.totals: Dict[str, float] = {}
         self.acc_hist: List[float] = []
-        self._arrive(0)                                   # tx/yêu cầu "đến trước slot 0"
+        self._arrive(0)                                   # tx/requests "arriving before slot 0"
         self._begin_slot()
 
     @property
     def done(self) -> bool:
         return self.t >= self.horizon
 
-    # ================================================================== tiện ích trạng thái
+    # ================================================================== state utilities
     def Q_shard(self) -> np.ndarray:
         return np.bincount(self.shard_of, weights=self.Q.totals(), minlength=self.K)
 
@@ -120,7 +122,7 @@ class Simulator:
         return np.maximum(self.cfg.fl.m_min - self.rounds.trained, 0).astype(float)
 
     def agg_F_needed(self, t: int) -> float:
-        """Năng lực F cho AGG: dành trước h slot trước cửa sổ AGG (để kịp chuyển vai trò)."""
+        """Capacity F needed for AGG: reserved h slots before the AGG window (to allow role switching in time)."""
         r = self.rounds
         tau = r.tau(t)
         h = self.cfg.nodes.switch_lock
@@ -128,9 +130,9 @@ class Simulator:
             return r.agg_needed() / (self.cfg.time.T_agg * self.cfg.time.delta)
         return 0.0
 
-    # ------------------------------------------------------------------ băng thông tối thiểu (C10, C11)
+    # ------------------------------------------------------------------ minimum bandwidth (C10, C11)
     def bw_floor(self) -> np.ndarray:
-        """Tỉ lệ ω^U, ω^C tối thiểu trong slot hiện tại để không vi phạm C10/C11 (nếu khả thi)."""
+        """Minimum omega^U, omega^C ratios in the current slot so as not to violate C10/C11 (if feasible)."""
         cfg = self.cfg
         fU = self.rounds.upload_floor_bits(self.t) / (self.W * cfg.time.delta)
         fC = 0.0
@@ -145,13 +147,13 @@ class Simulator:
         return np.array([min(fU, 1.0), 0.0, min(fC, 1.0)])
 
     def project_action(self, a: SlotAction) -> SlotAction:
-        """Lớp an toàn chung cho mọi chính sách: đảm bảo ω ≥ sàn C10/C11 và Σω ≤ 1 (C12)."""
+        """Common safety layer for every policy: ensures omega >= C10/C11 floor and Sum omega <= 1 (C12)."""
         bw = a.bw_shares().copy()
         fl = self.bw_floor()
         bw = np.maximum(bw, fl)
         excess = bw.sum() - 1.0
         if excess > 1e-12:
-            for k in (1, 2, 0):                       # giảm ω^I trước, rồi ω^C, rồi ω^U (không dưới sàn)
+            for k in (1, 2, 0):                       # reduce omega^I first, then omega^C, then omega^U (not below floor)
                 room = bw[k] - fl[k]
                 d = min(room, excess)
                 bw[k] -= d
@@ -161,8 +163,8 @@ class Simulator:
         return SlotAction(cpu=tuple(a.cpu_fractions()), shard_mode=int(a.shard_mode), bw=tuple(bw))
 
     def finalize_capacity(self, omega_C: float) -> float:
-        """Số tx finalize được trong slot hiện tại nếu consensus nhận tỉ lệ ``omega_C`` (xem trước, không đổi
-        trạng thái) — dùng bởi baseline GREEDY/LYAPUNOV."""
+        """Number of tx that can be finalized in the current slot if consensus gets ratio ``omega_C`` (preview,
+        does not change state) -- used by the GREEDY/LYAPUNOV baselines."""
         cfg, pool = self.cfg, self.pool
         Pk = self.P_shard()
         Fc = [pool.committee_Fc(s) * self.costs.sigma for s in range(self.K)]
@@ -185,9 +187,10 @@ class Simulator:
                                training_phase=self.phase() == TRAIN, agg_F_needed=self.agg_F_needed(self.t),
                                initial=(self.t == 0))
 
-    # ================================================================== vòng lặp
+    # ================================================================== main loop
     def _begin_slot(self) -> None:
-        """Chuyển pha đầu slot (trước khi chính sách quan sát): xoay ủy ban, bắt đầu round/upload."""
+        """Phase transition at the start of a slot (before the policy observes it): rotate committees, start
+        round/upload."""
         t = self.t
         if t >= self.horizon:
             return
@@ -209,19 +212,19 @@ class Simulator:
         a_sh = np.bincount(self.shard_of, weights=A, minlength=self.K)
         self.arr_ema = 0.8 * self.arr_ema + 0.2 * a_sh
         self.inf_ema = 0.8 * self.inf_ema + 0.2 * self.wl.inf[t]
-        self.arr_ema_slow = 0.95 * self.arr_ema_slow + 0.05 * a_sh          # EMA chậm (~20 slot)
+        self.arr_ema_slow = 0.95 * self.arr_ema_slow + 0.05 * a_sh          # slow EMA (~20 slots)
         self.inf_ema_slow = 0.95 * self.inf_ema_slow + 0.05 * self.wl.inf[t]
         return A
 
     def step(self, action: SlotAction) -> Dict[str, float]:
-        """Mô phỏng một slot với hành động ``action``. Trả về dict thông tin (gồm u và r)."""
+        """Simulates one slot with ``action``. Returns an info dict (including u and r)."""
         if self.done:
-            raise RuntimeError("đã hết chân trời mô phỏng")
+            raise RuntimeError("simulation horizon already reached")
         cfg, t, pool, costs = self.cfg, self.t, self.pool, self.costs
         delta, kappa = cfg.time.delta, cfg.workload.kappa
         phase = self.phase()
 
-        # ---- 2. lớp an toàn băng thông + 3. điều phối vai trò
+        # ---- 2. bandwidth safety layer + 3. role dispatch
         a = self.project_action(action)
         bw = np.asarray(a.bw)
         asg = dispatch(pool, self.role, self.target, self.lock, a, self.context(), cfg.nodes.switch_lock)
@@ -232,7 +235,7 @@ class Simulator:
         F = pool.F
         srv = self.serving
 
-        # ---- 4. FINALIZE trên từng shard (C5) — băng thông consensus chia theo nhu cầu, trần R_node
+        # ---- 4. FINALIZE per shard (C5) -- consensus bandwidth split by demand, capped at R_node
         BC = bw[2] * self.W
         B0 = 0.0
         if phase == COMMIT and self.rounds.wants_commit():
@@ -265,7 +268,7 @@ class Simulator:
             if self.chains is not None and G[s] > 0:
                 self._write_shard_blocks(s, src, heads, per_src)
 
-        # ---- 5. VERIFY (C4): Q → P, giữ tuổi tính từ lúc sinh
+        # ---- 5. VERIFY (C4): Q -> P, preserving age from time of creation
         cap_V = np.zeros(self.K)
         vmask = (self.role == Role.VERIFY) & srv
         np.add.at(cap_V, self.target[vmask], F[vmask] * delta / costs.c_V)
@@ -282,7 +285,7 @@ class Simulator:
                 self.P.add(None, ages=moved)
                 V[s] = int(taken.sum())
 
-        # ---- 6. TRAIN (C7, C8) chỉ trong pha train
+        # ---- 6. TRAIN (C7, C8) only during the train phase
         U = np.zeros(self.I, dtype=np.int64)
         lat_adm = 0.0
         lmask = (self.role == Role.TRAIN) & srv
@@ -308,11 +311,11 @@ class Simulator:
             lat_inf[p] = float((tk * (np.arange(self.IQ[p].L) + 1)).sum())
             n_inf -= served[p]
 
-        # ---- 8. cổng admission (sau train: dữ liệu finalize ở t dùng được từ t+1)
+        # ---- 8. admission gate (after train: data finalized at t becomes usable from t+1)
         self.gate.admit(fin_src)
         self.fin_ema = 0.8 * self.fin_ema + 0.2 * float(G.sum())
 
-        # ---- 9. sự kiện round FL
+        # ---- 9. FL round events
         bw_used_U = 0.0
         if phase == UPLOAD:
             bw_used_U = self.rounds.upload(bw[0] * self.W * delta)
@@ -340,13 +343,13 @@ class Simulator:
             acc_now = self.acc.on_round(self.rounds.r, fresh)
             self.acc_hist.append(acc_now)
 
-        # ---- 10. hết hạn TTL (C14), quá hạn suy luận, tx mới đến
+        # ---- 10. TTL expiry (C14), inference timeouts, new arrivals
         XQ_src = self.Q.age_step() + self.P.age_step()
         XD = self.gate.expire()
         missed = np.array([int(self.IQ[0].age_step().sum()), int(self.IQ[1].age_step().sum())])
         A = self._arrive(t + 1)
 
-        # ---- 11. lợi ích u(t)
+        # ---- 11. utility u(t)
         out = SlotOutcome(G=G, U=U, served=served, missed=missed, XQ=int(XQ_src.sum()), XD=int(XD.sum()),
                           sw=asg.switches, round_end=round_end, zeta=zeta, z=self.rounds.z.copy())
         comp = utility(out, cfg.reward, kappa)
@@ -363,9 +366,9 @@ class Simulator:
         self._begin_slot()
         return info
 
-    # ================================================================== sổ cái
+    # ================================================================== ledger
     def _write_shard_blocks(self, s: int, src: np.ndarray, heads: np.ndarray, per_src: np.ndarray) -> None:
-        """Chia các tx vừa finalize của shard s thành block ≤ b tx, ghi vào sổ cái shard."""
+        """Splits the just-finalized tx of shard s into blocks of <= b tx, written to the shard ledger."""
         b = self.cfg.chain.block_size
         ranges = [[int(z), int(h), int(c)] for z, h, c in zip(src, heads, per_src) if c > 0]
         lg = self.chains.shards[s]
@@ -397,7 +400,7 @@ class Simulator:
         members = self.pool.committee_members(self.K)
         self.chains.fl.new_block(self.t, recs, int(members[self.chains.fl.height % len(members)]))
 
-    # ================================================================== ghi số liệu
+    # ================================================================== metrics recording
     def _slot_row(self, t, phase, comp, G, V, U, served, missed, out, A, fin_src, lat_fin, lat_adm, lat_inf, bw,
                   bw_used_U, bw_used_C, cap_V, cap_L, cpu_I, zeta, round_end, acc_now) -> Dict[str, float]:
         role, F, srv = self.role, self.pool.F, self.serving
@@ -452,12 +455,12 @@ class Simulator:
         self.totals["round_success"] = self.totals.get("round_success", 0) + int(row["round_success"])
         self.totals["rounds"] = self.totals.get("rounds", 0) + int(row["round_end"])
 
-    # ================================================================== kết quả
+    # ================================================================== results
     def timeseries(self) -> pd.DataFrame:
         return pd.DataFrame(self.rows)
 
     def summary(self) -> Dict[str, float]:
-        """Chỉ số tổng hợp một lần chạy (R19)."""
+        """Aggregate metrics for a single run (R19)."""
         s = self.totals
         T = max(self.t, 1)
         div = lambda a, b: float(a) / float(b) if b else float("nan")

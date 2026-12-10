@@ -1,9 +1,9 @@
-"""Tác tử RL (R11, R14): PPO có mặt nạ (sb3-contrib MaskablePPO, chính) và DQN (sb3, phụ).
+"""RL agents (R11, R14): masked PPO (sb3-contrib MaskablePPO, primary) and DQN (sb3, secondary).
 
-* ``train_ppo`` / ``train_dqn``: huấn luyện trên kịch bản ngẫu nhiên hóa, nhiều env song song, lưu checkpoint
-  định kỳ và đường cong học (learning_curve.csv: bước, phần thưởng episode).
-* ``RLPolicy``: bọc mô hình đã huấn luyện thành chính sách có cùng giao diện với baseline (``act(sim)``),
-  hành động tất định (deterministic=True) khi đánh giá.
+* ``train_ppo`` / ``train_dqn``: train on randomized scenarios, multiple parallel envs, periodic checkpoint
+  saving and learning curve (learning_curve.csv: step, episode reward).
+* ``RLPolicy``: wraps a trained model as a policy with the same interface as the baseline (``act(sim)``),
+  deterministic actions (deterministic=True) during evaluation.
 """
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def _curve_callback(path: Path):
     from stable_baselines3.common.callbacks import BaseCallback
 
     class CurveLogger(BaseCallback):
-        """Ghi phần thưởng mỗi episode hoàn thành (từ Monitor) vào CSV."""
+        """Write the reward of each completed episode (from Monitor) to CSV."""
 
         def _on_training_start(self) -> None:
             self.fh = open(path, "w", newline="")
@@ -73,8 +73,8 @@ def _curve_callback(path: Path):
 def train_ppo(cfg: Config, out_dir: str, total_steps: int = 400_000, n_envs: int = 8, horizon: int = 400,
               seed: int = 0, subproc: bool = True, save_every: int = 50_000, hyper: Optional[dict] = None,
               init_from: Optional[str] = None, normalize: bool = True):
-    """Huấn luyện MaskablePPO. ``normalize``: chuẩn hóa quan sát/phần thưởng chạy (VecNormalize), thống kê
-    lưu ở vecnormalize.pkl cạnh mô hình. Trả về đường dẫn mô hình cuối."""
+    """Train MaskablePPO. ``normalize``: running normalization of observations/reward (VecNormalize), stats
+    saved to vecnormalize.pkl next to the model. Returns the path of the final model."""
     from sb3_contrib import MaskablePPO
     from stable_baselines3.common.callbacks import CallbackList, CheckpointCallback
     from stable_baselines3.common.vec_env import VecNormalize
@@ -107,7 +107,7 @@ def train_ppo(cfg: Config, out_dir: str, total_steps: int = 400_000, n_envs: int
 
 def train_dqn(cfg: Config, out_dir: str, total_steps: int = 200_000, n_envs: int = 4, horizon: int = 400,
               seed: int = 0, subproc: bool = True, save_every: int = 50_000, hyper: Optional[dict] = None):
-    """Huấn luyện DQN trên tập hành động rời rạc hóa (phụ)."""
+    """Train DQN on the discretized action set (secondary)."""
     from stable_baselines3 import DQN
     from stable_baselines3.common.callbacks import CallbackList, CheckpointCallback
 
@@ -132,7 +132,7 @@ def train_dqn(cfg: Config, out_dir: str, total_steps: int = 200_000, n_envs: int
 
 
 class RLPolicy:
-    """Chính sách từ mô hình đã huấn luyện (PPO hoặc DQN), dùng được với ``runner.run_episode``."""
+    """Policy from a trained model (PPO or DQN), usable with ``runner.run_episode``."""
 
     def __init__(self, model_path: str, algo: str = "ppo", name: Optional[str] = None, deterministic: bool = True):
         self.algo = algo.lower()
@@ -150,14 +150,14 @@ class RLPolicy:
         self.obs_rms = None
         from pathlib import Path as _P
         meta = _P(model_path).parent / "train_meta.json"
-        self.mode = "absolute"                            # chế độ hành động lúc huấn luyện
+        self.mode = "absolute"                            # action mode used during training
         self.trend = False
         if meta.exists():
             bc = json.loads(meta.read_text()).get("base_config", {})
             self.mode = bc.get("rl", {}).get("action_mode", "absolute")
-            self.trend = bool(bc.get("rl", {}).get("obs_trend", False))   # mô hình cũ: không có đặc trưng xu hướng
+            self.trend = bool(bc.get("rl", {}).get("obs_trend", False))   # old models: no trend feature
         vn = _P(model_path).parent / "vecnormalize.pkl"
-        if vn.exists():                                   # thống kê chuẩn hóa quan sát lúc huấn luyện
+        if vn.exists():                                   # observation normalization stats from training
             import pickle
             with open(vn, "rb") as fh:
                 v = pickle.load(fh)
@@ -174,7 +174,7 @@ class RLPolicy:
         self.nominal_cpu = nominal_split(sim)[0]
         if self.algo == "dqn":
             self.table = discrete_table(sim.cfg)
-        else:                                             # tương thích mô hình cũ không có chiều "giữ"
+        else:                                             # compatibility with old models without the "hold" dimension
             self.hold = len(self.model.action_space.nvec) > 5
 
     def act(self, sim):

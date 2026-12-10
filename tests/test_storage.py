@@ -1,4 +1,4 @@
-"""T-STORE-*: lưu SQLite + Parquet theo (config hash, chính sách, seed) (R17)."""
+"""T-STORE-*: save SQLite + Parquet keyed by (config hash, policy, seed) (R17)."""
 import pandas as pd
 
 from edgechain_rl.baselines import make_policy

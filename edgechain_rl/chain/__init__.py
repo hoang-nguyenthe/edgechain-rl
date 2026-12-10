@@ -1,1 +1,1 @@
-"""Blockchain: block, sổ cái shard/FL, mô hình đồng thuận PBFT, chi phí mật mã."""
+"""Blockchain: block, shard/FL ledger, PBFT consensus model, cryptographic cost."""

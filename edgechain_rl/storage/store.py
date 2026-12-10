@@ -1,9 +1,9 @@
-"""Lưu trữ kết quả (R17): chỉ mục SQLite + chuỗi thời gian Parquet, khóa (config hash, chính sách, seed).
+"""Store results (R17): SQLite index + Parquet time series, keyed by (config hash, policy, seed).
 
-Cấu trúc thư mục ``root``:
-    results.db                  — bảng runs, metrics (dạng dài), blocks (sổ cái blockchain của từng lần chạy)
-    timeseries/<run_id>.parquet — chuỗi thời gian theo slot (mức sử dụng CPU/băng thông, hàng đợi, tác vụ…)
-run_id = "<config_hash>_<policy>_<seed>": chạy lại cùng khóa sẽ ghi đè.
+Directory structure of ``root``:
+    results.db                  -- tables runs, metrics (long format), blocks (blockchain ledger per run)
+    timeseries/<run_id>.parquet -- per-slot time series (CPU/bandwidth usage, queues, tasks...)
+run_id = "<config_hash>_<policy>_<seed>": rerunning with the same key will overwrite.
 """
 from __future__ import annotations
 
@@ -45,9 +45,9 @@ class ResultStore:
     def _conn(self) -> sqlite3.Connection:
         return sqlite3.connect(self.db)
 
-    # ------------------------------------------------------------------ ghi
+    # ------------------------------------------------------------------ write
     def save_run(self, cfg: Config, result, save_timeseries: bool = True, save_ledger: bool = True) -> str:
-        """Lưu một ``RunResult``. Trả về run_id."""
+        """Save a ``RunResult``. Returns run_id."""
         rid = make_run_id(cfg, result.policy, result.seed)
         ts_path = ""
         if save_timeseries and result.timeseries is not None and len(result.timeseries):
@@ -69,7 +69,7 @@ class ResultStore:
                                for b in result.ledger_rows])
         return rid
 
-    # ------------------------------------------------------------------ đọc
+    # ------------------------------------------------------------------ read
     def runs(self) -> pd.DataFrame:
         with self._conn() as c:
             return pd.read_sql("SELECT run_id, config_hash, scenario, policy, seed, horizon, created_at, wall_s, "
@@ -90,7 +90,7 @@ class ResultStore:
         with self._conn() as c:
             row = c.execute("SELECT ts_path FROM runs WHERE run_id=?", (run_id,)).fetchone()
         if not row or not row[0]:
-            raise KeyError(f"không có chuỗi thời gian cho {run_id}")
+            raise KeyError(f"no time series for {run_id}")
         return pd.read_parquet(row[0])
 
     def config_json(self, run_id: str) -> Dict:

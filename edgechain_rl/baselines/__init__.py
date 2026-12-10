@@ -1,15 +1,16 @@
-"""Chính sách baseline (R18, đặc tả §4) — cùng giao diện ``act(sim) -> SlotAction`` với tác tử RL.
+"""Baseline policies (R18, spec §4) - same interface ``act(sim) -> SlotAction`` as the RL agent.
 
-* RANDOM  : mỗi slot chọn tỉ lệ CPU ngẫu nhiên (Dirichlet(1,1,1)), chế độ shard và phương án băng thông
-            ngẫu nhiên trong tập hợp lệ (tôn trọng mặt nạ C10/C11).
-* FIXED   : tỉ lệ CPU tỉ lệ với nhu cầu danh định (F_V, F_L, F_I tính một lần từ cấu hình), băng thông cố định
-            ω^U = 0.05, ω^I = 1.5·ω^I_danh_định, ω^C = phần còn lại.
-* GREEDY  : mỗi slot giao lần lượt từng node rảnh (mạnh trước) cho loại tác vụ có (backlog × ưu tiên) còn lại
-            lớn nhất, trừ backlog bằng năng lực của node, đến khi hết node; chọn phương án băng thông cho giá trị
-            phục vụ tức thời lớn nhất. Cận thị: không tính chi phí chuyển, hạn round, trễ ống dẫn.
-* LYAPUNOV: (tham khảo) drift-plus-penalty một bước trên tập hành động rời rạc: max V·û(a) + Σ_k Q_k·μ_k(a)
-            − η·sw(a), với hàng đợi ảo thiếu hụt m_min.
-Mọi chính sách đi qua cùng lớp an toàn ``Simulator.project_action`` và cùng hàm lợi ích.
+* RANDOM  : each slot picks random CPU ratios (Dirichlet(1,1,1)), random shard mode and bandwidth
+            option from the valid set (respecting the C10/C11 mask).
+* FIXED   : CPU ratios proportional to nominal demand (F_V, F_L, F_I computed once from config), fixed bandwidth
+            omega^U = 0.05, omega^I = 1.5 x nominal omega^I, omega^C = the remainder.
+* GREEDY  : each slot assigns free nodes one by one (strongest first) to the task type with the largest
+            remaining (backlog x priority), subtracting backlog by the node's capacity, until nodes run out;
+            picks the bandwidth option for the largest immediate service value. Myopic: ignores switching cost,
+            round deadline, pipeline delay.
+* LYAPUNOV: (reference) one-step drift-plus-penalty over the discrete action set: max V*u_hat(a) + sum_k Q_k*mu_k(a)
+            - eta*sw(a), with virtual queue for m_min shortfall.
+All policies go through the same safety layer ``Simulator.project_action`` and the same utility function.
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ from ..tasks import Role
 class Policy:
     name = "base"
 
-    def reset(self, sim, seed: int = 0) -> None:  # pragma: no cover - mặc định không làm gì
+    def reset(self, sim, seed: int = 0) -> None:  # pragma: no cover - default no-op
         pass
 
     def act(self, sim) -> SlotAction:  # pragma: no cover
@@ -47,11 +48,11 @@ class RandomPolicy(Policy):
 
 
 def nominal_split(sim, headroom: float = 1.2):
-    """Phân bổ danh định (tính một lần từ cấu hình): tỉ lệ CPU (V, L, I) và băng thông (ω^U, ω^I, ω^C).
-    VERIFY được cấp theo SỐ NODE với dự phòng ``headroom`` (bộ điều phối giao VERIFY cho node yếu nhất), phần
-    còn lại chia TRAIN/INFER theo nhu cầu F danh định."""
+    """Nominal allocation (computed once from config): CPU ratios (V, L, I) and bandwidth (omega^U, omega^I, omega^C).
+    VERIFY is assigned by NODE COUNT with ``headroom`` margin (the coordinator assigns VERIFY to the weakest node),
+    with the remainder split between TRAIN/INFER according to nominal demand F."""
     n = sim.nom
-    nw = max(n.workers - 1, 1)                       # trừ 1 node dành cho AGG định kỳ
+    nw = max(n.workers - 1, 1)                       # subtract 1 node reserved for periodic AGG
     Fmin = float(min(sim.cfg.nodes.F_levels))
     nV = min(max(1, int(np.ceil(headroom * n.F_V / Fmin))), nw - 2)
     rest = nw - nV
@@ -62,7 +63,7 @@ def nominal_split(sim, headroom: float = 1.2):
 
 
 class FixedPolicy(Policy):
-    """Phân bổ cố định theo tải danh định (tính một lần, gồm hệ số shard nóng kỳ vọng); xem ``nominal_split``."""
+    """Fixed allocation based on nominal load (computed once, including expected hot-shard factor); see ``nominal_split``."""
     name = "FIXED"
 
     def reset(self, sim, seed: int = 0) -> None:
@@ -73,11 +74,11 @@ class FixedPolicy(Policy):
 
 
 def _free_worker_F(sim) -> np.ndarray:
-    """F của các node làm việc có thể phân bổ ở slot này (không khóa, không thuộc ủy ban), mạnh trước."""
+    """F of worker nodes available for allocation this slot (not locked, not in committee), strongest first."""
     pool = sim.pool
     free = (pool.committee < 0) & (sim.lock <= sim.t)
     F = np.sort(pool.F[free])[::-1]
-    need = sim.agg_F_needed(sim.t)          # node mạnh nhất sẽ bị lấy cho AGG
+    need = sim.agg_F_needed(sim.t)          # the strongest node will be taken for AGG
     while need > 0 and len(F):
         need -= F[0]
         F = F[1:]
@@ -90,7 +91,7 @@ class GreedyPolicy(Policy):
     def act(self, sim) -> SlotAction:
         cfg, c, rw = sim.cfg, sim.costs, sim.cfg.reward
         kappa, delta = cfg.workload.kappa, cfg.time.delta
-        # backlog (đơn vị công việc) và giá trị mỗi đơn vị
+        # backlog (in work units) and value per unit
         backlog = {Role.VERIFY: float(sim.Q.total()),
                    Role.TRAIN: float(sim.gate.available().sum()) if sim.phase() == TRAIN else 0.0,
                    Role.INFER: None}
@@ -107,7 +108,7 @@ class GreedyPolicy(Policy):
         for F in _free_worker_F(sim):
             r = max(counts, key=lambda k: (score(k), -int(k)))
             if score(r) <= 0:
-                r = Role.INFER                      # không còn backlog: để node phục vụ suy luận
+                r = Role.INFER                      # no backlog left: let the node serve inference
             counts[r] += 1
             cap = F * unit[r]
             if r == Role.INFER:
@@ -119,7 +120,7 @@ class GreedyPolicy(Policy):
         cpu = np.array([counts[Role.VERIFY], counts[Role.TRAIN], counts[Role.INFER]], dtype=float)
         if cpu.sum() == 0:
             cpu = np.ones(3)
-        # băng thông: phương án hợp lệ cho giá trị phục vụ tức thời lớn nhất
+        # bandwidth: valid option with the largest immediate service value
         opts = bw_options(cfg)
         valid = bw_valid(cfg, sim.bw_floor())
         nI = sim.IQ[0].total(), sim.IQ[1].total()
@@ -139,10 +140,10 @@ class GreedyPolicy(Policy):
 
 
 class LyapunovPolicy(Policy):
-    """Drift-plus-penalty một bước (tham khảo "solver"). Hàng đợi: Q (tx), P (tx), D (mẫu), suy luận (yêu cầu),
-    hàng đợi ảo H_i = thiếu hụt m_min · (vị trí trong round)/T_train. Điểm mỗi hành động ứng viên a:
-        V·[w_V κ·fin(a) + w_L·train(a) + Σ_p w_I^p·serve_p(a)] + Σ_k Q_k·μ_k(a) − η·sw(a)
-    trong đó μ_k(a) là năng lực phục vụ ước lượng (không mô phỏng trước tương lai)."""
+    """One-step drift-plus-penalty (reference "solver"). Queues: Q (tx), P (tx), D (samples), inference
+    (requests), virtual queue H_i = m_min shortfall * (position in round)/T_train. Score of candidate action a:
+        V*[w_V * kappa*fin(a) + w_L*train(a) + sum_p w_I^p*serve_p(a)] + sum_k Q_k*mu_k(a) - eta*sw(a)
+    where mu_k(a) is the estimated service capacity (no lookahead simulation)."""
     name = "LYAPUNOV"
 
     def __init__(self, V: float = 1.0):
@@ -198,5 +199,5 @@ POLICIES: Dict[str, Type[Policy]] = {"RANDOM": RandomPolicy, "FIXED": FixedPolic
 def make_policy(name: str) -> Policy:
     key = name.upper()
     if key not in POLICIES:
-        raise KeyError(f"không có baseline {name}; có: {sorted(POLICIES)}")
+        raise KeyError(f"no such baseline {name}; available: {sorted(POLICIES)}")
     return POLICIES[key]()

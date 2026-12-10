@@ -1,4 +1,4 @@
-"""T-MET-* (thống kê CI95, so sánh ghép cặp) và T-SYS-* hình vẽ sinh từ dữ liệu (R19, R23)."""
+"""T-MET-* (CI95 statistics, paired comparison) and T-SYS-* plots generated from data (R19, R23)."""
 import numpy as np
 import pandas as pd
 import pytest
@@ -20,7 +20,7 @@ def _df():
 
 
 def test_T_MET_02_ci_and_paired_difference():
-    assert ci95([1.0]) != ci95([1.0])                       # n < 2 → NaN
+    assert ci95([1.0]) != ci95([1.0])                       # n < 2 -> NaN
     assert ci95([1, 2, 3]) == pytest.approx(2.4841, rel=1e-3)
     d = _df()
     a = aggregate(d, ["total_reward"])

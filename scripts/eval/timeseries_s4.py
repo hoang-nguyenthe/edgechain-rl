@@ -1,4 +1,4 @@
-"""Chuỗi thời gian S4, seed 1000: PPO-s1, PPO-s2, PPO-s3, FIXED (giao thức §4)."""
+"""Time series S4, seed 1000: PPO-s1, PPO-s2, PPO-s3, FIXED (protocol §4)."""
 import sys
 from pathlib import Path
 EV = Path(__file__).resolve().parents[1]

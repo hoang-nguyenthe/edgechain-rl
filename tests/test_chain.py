@@ -1,4 +1,4 @@
-"""T-CHAIN-* (sổ cái băm nối chuỗi, Merkle, phát hiện giả mạo) và T-PQC-* (chi phí PQC đo thật)."""
+"""T-CHAIN-* (hash-linked ledger, Merkle, tamper detection) and T-PQC-* (measured PQC cost)."""
 import copy
 import hashlib
 import math
@@ -25,7 +25,7 @@ def test_T_CHAIN_01_merkle_root_known_values():
     assert merkle_root([]) == hashlib.sha256(b"").hexdigest()
     assert merkle_root([a]) == a.hex()
     assert merkle_root([a, b]) == _h(a + b).hex()
-    assert merkle_root([a, b, c]) == _h(_h(a + b) + _h(c + c)).hex()     # nhân đôi phần tử cuối khi lẻ
+    assert merkle_root([a, b, c]) == _h(_h(a + b) + _h(c + c)).hex()     # duplicate the last element when the count is odd
 
 
 def _ledger(n=5, merkle=True):
@@ -66,13 +66,13 @@ def test_T_CHAIN_03_tamper_detected(merkle, attack):
         del bl[2]
     elif attack == "count":
         bl[4].n_tx += 1
-        bl[4].hash = bl[4].compute_hash()          # kẻ tấn công tính lại hash header nhưng thân không khớp
+        bl[4].hash = bl[4].compute_hash()          # attacker recomputes the header hash but the body does not match
     rep = verify_blocks("shard-0", bl)
     assert not rep.ok and rep.bad_height is not None
 
 
 def test_T_CHAIN_04_tamper_rehash_whole_suffix_still_detected_by_body():
-    """Sửa thân rồi tính lại hash toàn bộ hậu tố vẫn bị phát hiện vì root không khớp thân."""
+    """Modifying the body and recomputing the hash of the whole suffix is still detected because the root does not match the body."""
     lg = _ledger()
     bl = copy.deepcopy(lg.blocks)
     bl[1].body[1][2] = 1
@@ -104,7 +104,7 @@ def test_T_CHAIN_06_fl_ledger_and_rows_roundtrip():
     assert ok and "fl: OK" in text
     rows[-1]["body"][0]["n_samples"] = 6
     ok, text = summarize(verify_rows(rows))
-    assert not ok and "LỖI" in text
+    assert not ok and "ERROR" in text
 
 
 def test_T_PQC_01_benchmark_values_loaded():
@@ -120,7 +120,7 @@ def test_T_PQC_01_benchmark_values_loaded():
 
 def test_T_PQC_02_pqc_costs_more_resources():
     ml, ec, slh = get_scheme("ML-DSA-44"), get_scheme("ECDSA-P256"), get_scheme("SLH-DSA-SHA2-128f")
-    assert ml.tx_bytes > 8 * ec.tx_bytes                      # tx PQC lớn hơn nhiều
+    assert ml.tx_bytes > 8 * ec.tx_bytes                      # PQC tx is much larger
     assert verify_cost_s("SLH-DSA-SHA2-128f", 32, 1024) > 10 * verify_cost_s("ML-DSA-44", 32, 1024)
     args = dict(m=4, b=200, bw_bps=20e6, Fc_eff=0.125, tau_lat=0.01, vote_header_bytes=100, delta=1.0)
     assert shard_capacity(ec, **args) > 5 * shard_capacity(ml, **args)
@@ -133,8 +133,8 @@ def test_T_PQC_03_block_time_monotone():
     ml = get_scheme("ML-DSA-44")
     base = dict(scheme=ml, m=4, n_tx=200, bw_bps=20e6, Fc_eff=0.125, tau_lat=0.01, vote_header_bytes=100)
     t0 = block_time(**base)
-    assert block_time(**{**base, "m": 7}) > t0                # ủy ban lớn hơn → chậm hơn
-    assert block_time(**{**base, "bw_bps": 40e6}) < t0        # nhiều băng thông consensus hơn → nhanh hơn
+    assert block_time(**{**base, "m": 7}) > t0                # larger committee -> slower
+    assert block_time(**{**base, "bw_bps": 40e6}) < t0        # more consensus bandwidth -> faster
     assert block_time(**{**base, "n_tx": 400}) > t0
     assert math.isinf(block_time(**{**base, "bw_bps": 0}))
     assert shard_capacity(ml, 4, 200, 0.0, 0.125, 0.01, 100, 1.0) == 0.0
@@ -155,5 +155,5 @@ def test_T_CHAIN_07_waterfill_properties(total, dem, cap):
     out = waterfill(total, dem, cap)
     assert np.all(out >= -1e-6) and np.all(out <= cap + 1e-6)
     assert out.sum() <= total + 1e-3 * max(1, total)
-    # bảo toàn công việc: hoặc dùng hết tổng, hoặc mọi chuỗi chạm trần
+    # work conservation: either the total is fully used, or every chain hits the cap
     assert out.sum() >= min(total, cap * len(dem)) * (1 - 1e-6) - 1e-6

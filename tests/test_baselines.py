@@ -1,4 +1,4 @@
-"""T-BASE-*: baseline RANDOM / FIXED / GREEDY (+ LYAPUNOV tham khảo) đúng định nghĩa đặc tả §4 (R18)."""
+"""T-BASE-*: baseline RANDOM / FIXED / GREEDY (+ LYAPUNOV reference) per spec definition §4 (R18)."""
 import numpy as np
 import pytest
 
@@ -19,7 +19,7 @@ def test_T_BASE_01_fixed_is_constant_and_nominal(small_cfg):
         sim.step(a)
     assert len(set(acts)) == 1
     f = np.asarray(acts[0][0])
-    assert f.sum() == pytest.approx(1) and f[1] > f[0] and f[2] > f[0]     # TRAIN/INFER nặng hơn VERIFY
+    assert f.sum() == pytest.approx(1) and f[1] > f[0] and f[2] > f[0]     # TRAIN/INFER heavier than VERIFY
     assert sum(acts[0][1]) == pytest.approx(1)
 
 
@@ -45,14 +45,14 @@ def test_T_BASE_03_greedy_follows_backlog_times_priority(small_cfg):
     sim.gate.D.q[:] = 0
     sim.IQ[0].q[:] = 0
     sim.IQ[1].q[:] = 0
-    sim.IQ[0].add(np.array([400]))                       # chỉ có backlog suy luận ưu tiên cao
+    sim.IQ[0].add(np.array([400]))                       # only inference backlog with high priority
     a = GreedyPolicy().act(sim)
     f = a.cpu_fractions()
     assert f[2] == pytest.approx(1.0)
     sim2 = Simulator(small_cfg, seed=0)
     sim2.IQ[0].q[:] = 0
     sim2.IQ[1].q[:] = 0
-    sim2.Q.add(np.full(24, 200))                          # backlog verify lớn
+    sim2.Q.add(np.full(24, 200))                          # large verify backlog
     f2 = GreedyPolicy().act(sim2).cpu_fractions()
     assert f2[0] > 0
 
@@ -70,7 +70,7 @@ def test_T_BASE_04_lyapunov_and_factory(small_cfg):
 
 
 def test_T_BASE_05_policies_not_crippled(small_cfg):
-    """Không làm yếu baseline: FIXED và GREEDY phải vượt RANDOM trên cùng seed."""
+    """Do not weaken baselines: FIXED and GREEDY must beat RANDOM on the same seed."""
     from edgechain_rl.runner import run_episode
     r = {n: run_episode(small_cfg, make_policy(n), 0, ledger=False).summary["total_reward"]
          for n in ("RANDOM", "FIXED", "GREEDY")}

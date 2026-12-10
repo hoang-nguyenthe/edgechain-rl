@@ -1,13 +1,13 @@
-"""Vòng FL (R13, C9–C11).
+"""FL round (R13, C9-C11).
 
-Một round dài T_R slot, vị trí τ = t mod T_R:
-    [0, T_train)            pha TRAIN   — client train mẫu đã admit (đếm vào trained_r);
-    [T_train, t_dl)         pha UPLOAD  — client đã train ≥ m_min gửi update L^M bit, chia băng thông ω^U·W;
-    [t_dl, t_dl+T_agg)      pha AGG     — node AGG tổng hợp |J_r| update (c^agg mỗi update);
-    [T_R−T_c, T_R)          pha COMMIT  — FL sidechain ghi |J_r|+1 bản ghi (PBFT, ủy ban FL).
-J_r = client upload xong trước t_dl (C10) và đã train ≥ m_min (C9). Round hợp lệ nếu |J_r| ≥ M_min, AGG xong
-và block FL được ghi trong T_c slot (C11) → ζ_{i,r}=1 với i ∈ J_r.
-Mọi client đăng ký đều tham gia (z_{i,r} = 1) — FedAvg đầy đủ client.
+A round lasts T_R slots, position tau = t mod T_R:
+    [0, T_train)            TRAIN phase   -- client trains on admitted samples (counted into trained_r);
+    [T_train, t_dl)         UPLOAD phase  -- client that has trained >= m_min sends update L^M bits, sharing bandwidth omega^U*W;
+    [t_dl, t_dl+T_agg)      AGG phase     -- AGG node aggregates |J_r| updates (c^agg per update);
+    [T_R-T_c, T_R)          COMMIT phase  -- FL sidechain writes |J_r|+1 records (PBFT, FL committee).
+J_r = clients that finished uploading before t_dl (C10) and have trained >= m_min (C9). Round is valid if |J_r| >= M_min, AGG
+finishes and the FL block is written within T_c slots (C11) -> zeta_{i,r}=1 for i in J_r.
+Every registered client participates (z_{i,r} = 1) -- full-client FedAvg.
 """
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ class RoundManager:
         self.commit_progress = 0.0
         self.committed = False
 
-    # ------------------------------------------------------------------ lịch
+    # ------------------------------------------------------------------ schedule
     def tau(self, t: int) -> int:
         return t % self.T_R
 
@@ -64,14 +64,14 @@ class RoundManager:
     def is_round_end(self, t: int) -> bool:
         return self.tau(t) == self.T_R - 1
 
-    # ------------------------------------------------------------------ sự kiện
+    # ------------------------------------------------------------------ events
     def start_upload(self) -> None:
-        """Đầu pha upload: client đủ m_min (C9) bắt đầu gửi update."""
+        """Start of upload phase: clients with enough m_min (C9) start sending updates."""
         self.ready = self.trained >= self.m_min
         self.up_left = np.where(self.ready, self.L_M, 0.0)
 
     def upload(self, bits: float) -> float:
-        """Chia đều ``bits`` cho các client còn đang upload (water-filling). Trả về bit đã dùng."""
+        """Split ``bits`` evenly among clients still uploading (water-filling). Returns bits used."""
         used = 0.0
         left = bits
         active = self.up_left > 0
@@ -86,18 +86,18 @@ class RoundManager:
         return used
 
     def close_upload(self) -> None:
-        """Hết hạn t_dl (C10): J = client đã sẵn sàng và gửi xong."""
+        """At t_dl deadline (C10): J = clients that were ready and finished sending."""
         self.J = self.ready & (self.up_left <= 0)
 
     def upload_floor_bits(self, t: int) -> float:
-        """Số bit/slot tối thiểu để mọi client sẵn sàng gửi kịp hạn (cho mặt nạ/lớp an toàn C10)."""
+        """Minimum bits/slot needed so every ready client finishes sending in time (for mask/safety layer C10)."""
         if self.phase(t) != UPLOAD:
             return 0.0
         remaining_slots = self.t_dl - self.tau(t)
         return float(self.up_left.sum()) / max(remaining_slots, 1)
 
     def agg_needed(self) -> float:
-        """Công việc AGG (giây-lõi-biên) cho các update hiện có."""
+        """AGG work (edge-core-seconds) for the current updates."""
         n = int(self.J.sum()) if self.J.any() else int(self.ready.sum())
         return self.c_agg * max(n, 1)
 
@@ -112,7 +112,7 @@ class RoundManager:
         return self.agg_done and not self.committed and self.J.sum() >= self.M_min
 
     def commit_step(self, block_time_s: float) -> bool:
-        """Tiến độ ghi FL chain trong một slot: thêm Δ/τ_0. Trả về True nếu vừa ghi xong."""
+        """Commit progress on the FL chain during one slot: add Delta/tau_0. Returns True if just finished writing."""
         if not self.wants_commit():
             return False
         if np.isfinite(block_time_s) and block_time_s > 0:
@@ -123,7 +123,7 @@ class RoundManager:
         return False
 
     def finish_round(self) -> np.ndarray:
-        """Cuối round: trả về ζ_{i,r} và chuyển sang round mới."""
+        """End of round: returns zeta_{i,r} and moves to a new round."""
         zeta = self.J & self.committed
         self.n_rounds += 1
         self.n_success += int(zeta.any())

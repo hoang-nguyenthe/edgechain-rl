@@ -1,4 +1,4 @@
-"""Báo cáo HTML tự chứa (R16): bảng chỉ số + hình (PNG nhúng base64) sinh từ kho kết quả SQLite/Parquet."""
+"""Self-contained HTML report (R16): metrics table + figures (PNG embedded as base64) generated from the SQLite/Parquet result store."""
 from __future__ import annotations
 
 import base64
@@ -19,16 +19,16 @@ TEMPLATE = Template("""<!doctype html><html lang="vi"><head><meta charset="utf-8
 h1{font-size:22px}h2{font-size:17px;margin-top:28px;border-bottom:1px solid #ddd}
 table{border-collapse:collapse;font-size:12px}td,th{border:1px solid #ccc;padding:3px 6px;text-align:right}
 th{background:#f3f3f3}img{max-width:100%}.cap{font-size:12px;color:#555}</style></head><body>
-<h1>{{ title }}</h1><p class="cap">Sinh lúc {{ now }} từ {{ db }} — {{ n_runs }} lần chạy. Mọi hình được vẽ tự động
-từ dữ liệu lưu trữ.</p>
-<h2>1. Tổng phần thưởng theo chính sách</h2>{{ fig_reward }}
-<p class="cap">Phần thưởng = Σ_t u(t)/u_scale (cùng hàm lợi ích cho mọi chính sách). Thanh lỗi: CI 95% (phân phối t).</p>
+<h1>{{ title }}</h1><p class="cap">Generated at {{ now }} from {{ db }} — {{ n_runs }} runs. All figures are plotted automatically
+from the stored data.</p>
+<h2>1. Total reward by policy</h2>{{ fig_reward }}
+<p class="cap">Reward = Σ_t u(t)/u_scale (same utility function for all policies). Error bars: 95% CI (t-distribution).</p>
 {{ table_reward }}
-{% if fig_tasks %}<h2>2. Tác vụ được xử lý</h2>{% for f in fig_tasks %}{{ f }}{% endfor %}{% endif %}
-<h2>3. Chỉ số chi tiết (trung bình theo seed)</h2>{{ table_detail }}
-{% if fig_ts %}<h2>4. Theo dõi mức sử dụng tài nguyên theo thời gian</h2>{% for f in fig_ts %}{{ f }}{% endfor %}{% endif %}
-{% if fig_curve %}<h2>5. Đường cong học của tác tử RL</h2>{{ fig_curve }}{% endif %}
-<h2>Danh sách lần chạy</h2>{{ table_runs }}
+{% if fig_tasks %}<h2>2. Tasks processed</h2>{% for f in fig_tasks %}{{ f }}{% endfor %}{% endif %}
+<h2>3. Detailed metrics (averaged over seeds)</h2>{{ table_detail }}
+{% if fig_ts %}<h2>4. Resource usage tracking over time</h2>{% for f in fig_ts %}{{ f }}{% endfor %}{% endif %}
+{% if fig_curve %}<h2>5. RL agent learning curve</h2>{{ fig_curve }}{% endif %}
+<h2>Run list</h2>{{ table_runs }}
 </body></html>""")
 
 DETAIL = ["total_reward", "total_utility", "tx_finalized", "tx_expired", "samples_trained", "client_round_rate",
@@ -44,13 +44,13 @@ def _img(fig) -> str:
     return f'<img src="data:image/png;base64,{base64.b64encode(buf.getvalue()).decode()}">'
 
 
-def build_report(results: str, out: str, title: str = "Báo cáo mô phỏng", curves: Optional[dict] = None,
+def build_report(results: str, out: str, title: str = "Simulation report", curves: Optional[dict] = None,
                  ts_scenarios=("S2", "S3"), ts_policies=("PPO", "FIXED", "GREEDY")) -> str:
     store = ResultStore(results)
     m = store.metrics(wide=True)
     runs = store.runs()
     if m.empty:
-        raise ValueError("kho kết quả rỗng — hãy chạy simulate/evaluate trước")
+        raise ValueError("result store is empty — run simulate/evaluate first")
     agg = aggregate(m, ["total_reward"])
     t_reward = agg.round(2).to_html(index=False)
     cols = [c for c in DETAIL if c in m.columns]
@@ -71,8 +71,8 @@ def build_report(results: str, out: str, title: str = "Báo cáo mô phỏng", c
     fig_curve = _img(figures.fig_learning_curve(curves)) if curves else ""
     html = TEMPLATE.render(title=title, now=dt.datetime.now().strftime("%Y-%m-%d %H:%M"), db=str(store.db),
                            n_runs=len(runs),
-                           fig_reward=_img(figures.fig_metric_by_scenario(m, "total_reward", "Tổng phần thưởng",
-                                                                          "Tổng phần thưởng")),
+                           fig_reward=_img(figures.fig_metric_by_scenario(m, "total_reward", "Total reward",
+                                                                          "Total reward")),
                            table_reward=t_reward, fig_tasks=fig_tasks, table_detail=t_detail, fig_ts=fig_ts,
                            fig_curve=fig_curve,
                            table_runs=runs[["run_id", "scenario", "policy", "seed", "horizon"]].to_html(index=False))

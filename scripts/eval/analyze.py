@@ -1,4 +1,4 @@
-"""Tổng hợp kết quả: CSV thô, bảng tóm tắt (trung bình ± CI95), kiểm định Wilcoxon + Holm, bảng LaTeX."""
+"""Aggregate results: raw CSV, summary table (mean +/- CI95), Wilcoxon + Holm test, LaTeX tables."""
 import sys
 from pathlib import Path
 import numpy as np, pandas as pd
@@ -36,7 +36,7 @@ def derive(d):
 
 
 def add_ppo_mean(d):
-    """PPO = trung bình 3 tác tử (s1, s2, s3) theo từng (kịch bản, seed kiểm tra)."""
+    """PPO = average of 3 agents (s1, s2, s3) per (scenario, test seed)."""
     p = d[d.policy.isin(["PPO-s1", "PPO-s2", "PPO-s3"])]
     if p.empty:
         return d
@@ -79,7 +79,7 @@ def paired(d, a, b, scen, metric="total_reward", family=None):
     return r
 
 
-# ---------------- dữ liệu ----------------
+# ---------------- data ----------------
 raw = pd.concat([pd.read_csv(R / f"{g}.csv") for g in ["main", "K", "m", "pqc", "load"]]
                 + [pd.read_csv(R / "supp_orig.csv")], ignore_index=True)
 for c in ("K", "m", "scheme", "committee_policy", "load", "rate_tx"):
@@ -96,7 +96,7 @@ summ = summ.sort_values(["group", "scenario", "policy"])
 summ[summ.group == "main"].to_csv(OUT / "summary_main.csv", index=False)
 summ[summ.group != "main"].to_csv(OUT / "summary_ext.csv", index=False)
 
-# ---------------- kiểm định ----------------
+# ---------------- tests ----------------
 main = D[D.group.isin(["main", "supp"])]
 T = []
 for b in ["FIXED", "LYAPUNOV", "GREEDY", "DQN", "RANDOM"]:
@@ -113,7 +113,7 @@ Mm = D[D.group == "m"]
 T.append(paired(Mm, "PPO", "FIXED", list(dict.fromkeys(Mm.scenario)), metric="total_utility").assign(group="ext_m"))
 P = D[D.group == "pqc"]; PS = ["ECDSA-P256", "Falcon-512", "ML-DSA-44", "SLH-DSA-SHA2-128f", "SLH-DSA-SHA2-128s"]
 T.append(paired(P, "PPO", "FIXED", PS, metric="total_utility").assign(group="ext_pqc"))
-# chính sách chọn ủy ban: low_cpu − vrf (FIXED và PPO), K = 4
+# committee selection policy: low_cpu - vrf (FIXED and PPO), K = 4
 cp = pd.concat([K[K.scenario == "K4_r0.7"].assign(scenario="K4_m4"), Mm[Mm.scenario == "K4_m7"],
                 Mm[Mm.scenario == "K4_m4_lowcpu"].assign(scenario="K4_m4"), Mm[Mm.scenario == "K4_m7_lowcpu"].assign(scenario="K4_m7")])
 for pol in ["FIXED", "PPO"]:
@@ -123,8 +123,8 @@ for pol in ["FIXED", "PPO"]:
 T = pd.concat(T, ignore_index=True)
 T.to_csv(OUT / "stats_tests.csv", index=False)
 
-# ---------------- bảng LaTeX ----------------
-NAME = {"PPO": "PPO (TB 3 seed)", "PPO-s1": "PPO-s1", "PPO-s2": "PPO-s2", "PPO-s3": "PPO-s3", "FIXED": "FIXED",
+# ---------------- LaTeX table ----------------
+NAME = {"PPO": "PPO (avg of 3 seeds)", "PPO-s1": "PPO-s1", "PPO-s2": "PPO-s2", "PPO-s3": "PPO-s3", "FIXED": "FIXED",
         "LYAPUNOV": "LYAPUNOV", "GREEDY": "GREEDY", "DQN": "DQN", "RANDOM": "RANDOM", "FIXED-0.7": "FIXED-0.7"}
 sm = summ[summ.group == "main"].set_index(["scenario", "policy"])
 
@@ -138,11 +138,11 @@ def best_bold(vals, s):
 
 
 lines = [r"\begin{table}[t]", r"\centering", r"\small",
-         r"\caption{Tổng phần thưởng (trung bình $\pm$ CI 95\%, 20 seed kiểm tra 1000--1019). Đậm: cao nhất mỗi kịch bản. "
-         r"Phần dưới: chênh lệch ghép cặp PPO $-$ baseline (\%); (+) hơn có ý nghĩa, (=) không khác biệt có ý nghĩa, ($-$) kém có ý nghĩa "
-         r"(Wilcoxon, Holm trên 5 kịch bản, $\alpha=0.05$).}",
+         r"\caption{Total reward (mean $\pm$ 95\% CI, 20 test seeds 1000--1019). Bold: highest per scenario. "
+         r"Bottom part: paired difference PPO $-$ baseline (\%); (+) significantly higher, (=) not significantly different, ($-$) significantly lower "
+         r"(Wilcoxon, Holm over 5 scenarios, $\alpha=0.05$).}",
          r"\label{tab:main}", r"\begin{tabular}{lccccc}", r"\toprule",
-         r"Chính sách & S1 & S2 & S3 & S4 & S5 \\", r"\midrule"]
+         r"Policy & S1 & S2 & S3 & S4 & S5 \\", r"\midrule"]
 best = {sc: sm.loc[sc]["total_reward_mean"].drop(["PPO-s1", "PPO-s2", "PPO-s3"], errors="ignore").idxmax() for sc in SC}
 for pol in ["PPO", "PPO-s1", "PPO-s2", "PPO-s3", "FIXED", "LYAPUNOV", "GREEDY", "DQN", "RANDOM"]:
     cells = []
@@ -166,33 +166,33 @@ for b in ["FIXED", "LYAPUNOV", "GREEDY", "DQN", "RANDOM"]:
 lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}"]
 (OUT / "tab_main.tex").write_text("\n".join(lines) + "\n")
 
-# bảng chi tiết: mỗi kịch bản một bảng (chính sách × chỉ số)
-DET = [("tx_finalized", "Tx hoàn tất (k)", 1e-3, 0), ("samples_trained", "Mẫu train (M)", 1e-6, 2),
-       ("rounds_success", "Round FL thành công", 1, 1), ("aggregations", "Lần tổng hợp", 1, 1), ("client_round_rate", "Tỉ lệ client hoàn thành", 1, 3), ("inf_on_time_rate_high", "Đúng hạn (ưu tiên cao)", 1, 3),
-       ("inf_on_time_rate_low", "Đúng hạn (ưu tiên thấp)", 1, 3), ("lat_finalize_slots", "Trễ hoàn tất", 1, 2),
-       ("lat_admission_slots", "Trễ admission", 1, 2), ("samples_expired", "Mẫu hết hạn (k)", 1e-3, 0),
-       ("tx_expired", "Tx hết hạn (k)", 1e-3, 1), ("miss_rate_high", "Trễ hạn suy luận cao", 1, 3),
-       ("util_cpu_V", "CPU verify", 1, 3), ("util_cpu_L", "CPU train", 1, 3), ("util_cpu_I", "CPU suy luận", 1, 3),
-       ("util_bw_C", "BW consensus", 1, 3), ("util_bw_U", "BW upload", 1, 3), ("util_bw_I", "BW suy luận", 1, 3),
-       ("switches", "Đổi vai trò", 1, 0), ("acc_mean", "Acc. ước lượng", 1, 3)]
+# detail table: one table per scenario (policy x metric)
+DET = [("tx_finalized", "Finalized tx (k)", 1e-3, 0), ("samples_trained", "Trained samples (M)", 1e-6, 2),
+       ("rounds_success", "Successful FL rounds", 1, 1), ("aggregations", "Aggregations", 1, 1), ("client_round_rate", "Client completion rate", 1, 3), ("inf_on_time_rate_high", "On-time (high priority)", 1, 3),
+       ("inf_on_time_rate_low", "On-time (low priority)", 1, 3), ("lat_finalize_slots", "Finalize latency", 1, 2),
+       ("lat_admission_slots", "Admission latency", 1, 2), ("samples_expired", "Expired samples (k)", 1e-3, 0),
+       ("tx_expired", "Expired tx (k)", 1e-3, 1), ("miss_rate_high", "Inference miss rate (high priority)", 1, 3),
+       ("util_cpu_V", "CPU verify", 1, 3), ("util_cpu_L", "CPU train", 1, 3), ("util_cpu_I", "CPU inference", 1, 3),
+       ("util_bw_C", "BW consensus", 1, 3), ("util_bw_U", "BW upload", 1, 3), ("util_bw_I", "BW inference", 1, 3),
+       ("switches", "Role switches", 1, 0), ("acc_mean", "Estimated acc.", 1, 3)]
 out = []
 DPOL = ["PPO", "FIXED", "LYAPUNOV", "GREEDY", "DQN", "RANDOM"]
 for sc in SC:
     out += [r"\begin{table}[t]", r"\centering", r"\footnotesize",
-            f"\\caption{{Chỉ số chi tiết, kịch bản {sc} (trung bình 20 seed; CI 95\\% trong summary\\_main.csv). "
-            f"PPO: trung bình 3 tác tử. Trễ tính bằng slot (1 slot = 1 s).}}",
+            f"\\caption{{Detailed metrics, scenario {sc} (mean over 20 seeds; 95\\% CI in summary\\_main.csv). "
+            f"PPO: average of 3 agents. Latency in slots (1 slot = 1 s).}}",
             f"\\label{{tab:detail-{sc}}}", r"\begin{tabular}{l" + "r" * len(DPOL) + "}", r"\toprule",
-            "Chỉ số & " + " & ".join(DPOL) + r" \\", r"\midrule"]
+            "Metric & " + " & ".join(DPOL) + r" \\", r"\midrule"]
     for c, h, sc_, d in DET:
         out.append(f"{h} & " + " & ".join(f"{sm.loc[(sc, pol)][c + '_mean'] * sc_:.{d}f}" for pol in DPOL) + r" \\")
     out += [r"\bottomrule", r"\end{tabular}", r"\end{table}", ""]
 (OUT / "tab_detail.tex").write_text("\n".join(out))
 
-# bảng kiểm định
+# test table
 out = [r"\begin{table}[t]", r"\centering", r"\footnotesize",
-       r"\caption{So sánh ghép cặp PPO (TB 3 tác tử) với từng baseline: chênh lệch tổng phần thưởng (\%), số seed thắng/20, "
-       r"$p$ Wilcoxon đã hiệu chỉnh Holm trên 5 kịch bản.}", r"\label{tab:stats}",
-       r"\begin{tabular}{llrrr}", r"\toprule", r"So với & Kịch bản & Chênh lệch & Thắng & $p_{\mathrm{Holm}}$ \\", r"\midrule"]
+       r"\caption{Pairwise comparison of PPO (avg of 3 agents) with each baseline: total reward difference (\%), number of seeds won/20, "
+       r"Holm-adjusted Wilcoxon $p$ over 5 scenarios.}", r"\label{tab:stats}",
+       r"\begin{tabular}{llrrr}", r"\toprule", r"Compared to & Scenario & Difference & Wins & $p_{\mathrm{Holm}}$ \\", r"\midrule"]
 for b in ["FIXED", "LYAPUNOV", "GREEDY", "DQN", "RANDOM"]:
     x = tm[tm.b == b]
     for i, r in enumerate(x.itertuples()):
@@ -201,7 +201,7 @@ for b in ["FIXED", "LYAPUNOV", "GREEDY", "DQN", "RANDOM"]:
 out += [r"\end{tabular}", r"\end{table}"]
 (OUT / "tab_stats.tex").write_text("\n".join(out).replace("+-", "$-$").replace("-", "$-$").replace("\\$-$", "-") + "\n")
 
-# bảng mở rộng
+# extension table
 se = summ[summ.group != "main"].set_index(["group", "scenario", "policy"])
 
 
@@ -211,8 +211,8 @@ def g(grp, sc, pol, c):
 
 tk = T[T.group == "ext_K"].set_index("scenario")
 out = [r"\begin{table}[t]", r"\centering", r"\small",
-       r"\caption{Số shard $K$ ($m=4$, tốc độ đến tuyệt đối cố định; 10 seed). Lợi ích tổng (triệu), tx hoàn tất (k). "
-       r"PPO huấn luyện ở $K=4$: các cột PPO là tổng quát hóa.}", r"\label{tab:ext-K}",
+       r"\caption{Number of shards $K$ ($m=4$, fixed absolute arrival rate; 10 seeds). Total utility (millions), finalized tx (k). "
+       r"PPO trained at $K=4$: PPO columns are generalization results.}", r"\label{tab:ext-K}",
        r"\begin{tabular}{lrrrrrr}", r"\toprule",
        r" & \multicolumn{3}{c}{807 tx/s ($\rho=0.7$)} & \multicolumn{3}{c}{1153 tx/s ($\rho=1.0$)} \\",
        r"\cmidrule(lr){2-4}\cmidrule(lr){5-7}",
@@ -228,8 +228,8 @@ out += [r"\bottomrule", r"\end{tabular}", r"\end{table}"]
 (OUT / "tab_ext_K.tex").write_text("\n".join(out) + "\n")
 
 out = [r"\begin{table}[t]", r"\centering", r"\small",
-       r"\caption{Kích thước ủy ban $m$ và chính sách chọn ủy ban (807 tx/s; 10 seed). Lợi ích tổng (triệu) của FIXED / PPO; "
-       r"ô trống: vi phạm C15 ($Km+m_{fl}\ge N$).}", r"\label{tab:ext-m}",
+       r"\caption{Committee size $m$ and committee selection policy (807 tx/s; 10 seeds). Total utility (millions) for FIXED / PPO; "
+       r"empty cell: violates C15 ($Km+m_{fl}\ge N$).}", r"\label{tab:ext-m}",
        r"\begin{tabular}{lccc}", r"\toprule", r"$K$ & $m=4$ & $m=7$ & $m=10$ \\", r"\midrule"]
 def mcell(sc, grp):
     try:
@@ -243,9 +243,9 @@ out += [r"\bottomrule", r"\end{tabular}", r"\end{table}"]
 (OUT / "tab_ext_m.tex").write_text("\n".join(out) + "\n")
 
 out = [r"\begin{table}[t]", r"\centering", r"\footnotesize", r"\setlength{\tabcolsep}{4pt}",
-       r"\caption{Lược đồ chữ ký ở cùng tốc độ đến 807 tx/s (S1; FIXED; 10 seed). PPO: lợi ích tổng (tổng quát hóa với Falcon, SLH-DSA).}",
+       r"\caption{Signature schemes at the same arrival rate 807 tx/s (S1; FIXED; 10 seeds). PPO: total utility (generalized to Falcon, SLH-DSA).}",
        r"\label{tab:ext-pqc}", r"\begin{tabular}{lrrrrrrr}", r"\toprule",
-       r"Lược đồ & Chữ ký (B) & $\theta_{\mathrm{nom}}$ (tx/s) & BW consensus & Tx hoàn tất (k) & Round OK & Lợi ích & Lợi ích PPO \\",
+       r"Scheme & Signature (B) & $\theta_{\mathrm{nom}}$ (tx/s) & BW consensus & Finalized tx (k) & Round OK & Utility & Utility PPO \\",
        r"\midrule"]
 sys.path.insert(0, str(EV / "edgechain_rl_repo"))
 from edgechain_rl.config import load_config, with_overrides
@@ -264,11 +264,11 @@ pd.Series(theta, name="theta_nom").to_csv(OUT / "pqc_theta_nom.csv")
 
 tl = T[T.group == "ext_load"]
 out = [r"\begin{table}[t]", r"\centering", r"\small",
-       r"\caption{Quét tải $\rho$ (Poisson như S1; 10 seed): tổng phần thưởng trung bình. Dòng cuối: PPO so với FIXED (\%, $p_{\mathrm{Holm}}$).}",
+       r"\caption{Load sweep $\rho$ (Poisson as in S1; 10 seeds): mean total reward. Last row: PPO vs FIXED (\%, $p_{\mathrm{Holm}}$).}",
        r"\label{tab:ext-load}", r"\begin{tabular}{lrrrrr}", r"\toprule",
-       r"Chính sách & $\rho=0.5$ & 0.7 & 0.9 & 1.1 & 1.3 \\", r"\midrule"]
+       r"Policy & $\rho=0.5$ & 0.7 & 0.9 & 1.1 & 1.3 \\", r"\midrule"]
 for pol in ["PPO", "FIXED", "FIXED-0.7", "GREEDY", "RANDOM"]:
-    out.append(f"{NAME[pol].replace(' (TB 3 seed)', '')} & " + " & ".join(f"{g('load', s, pol, 'total_reward'):.0f}" for s in LS) + r" \\")
+    out.append(f"{NAME[pol].replace(' (avg of 3 seeds)', '')} & " + " & ".join(f"{g('load', s, pol, 'total_reward'):.0f}" for s in LS) + r" \\")
 out.append(r"\midrule")
 x = tl[tl.b == "FIXED"].set_index("scenario")
 out.append("PPO vs FIXED & " + " & ".join(f"{x.loc[s, 'rel_pct']:+.1f}\\% ({x.loc[s, 'p_holm']:.2g})" for s in LS) + r" \\")

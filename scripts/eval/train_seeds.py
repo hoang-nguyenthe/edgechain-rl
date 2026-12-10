@@ -1,4 +1,4 @@
-"""Huấn luyện lại thiết kế PPO vòng 4 (đông cứng) với các seed huấn luyện cho trước."""
+"""Retrain the frozen round-4 PPO design with given training seeds."""
 import sys, time, json
 from pathlib import Path
 REPO = Path(__file__).resolve().parents[1] / "edgechain_rl_repo"

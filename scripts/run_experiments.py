@@ -1,11 +1,11 @@
-"""Chạy toàn bộ thí nghiệm của đồ án và sinh bảng/hình (R16–R19, R21, R23).
+"""Run all project experiments and generate tables/figures (R16-R19, R21, R23).
 
-1. Cổng kiểm định: S2, S3 × {PPO, RANDOM, FIXED, GREEDY} × seed 0–4  → validation_results.csv
-2. Thí nghiệm chính: S1–S5 × {PPO, DQN, LYAPUNOV, FIXED, GREEDY, RANDOM} × seed 0–9 (lưu kho + chuỗi thời gian)
-3. Mở rộng R21: quét K ∈ {1,2,4,6} × m ∈ {4,7} (FIXED, GREEDY; 3 seed) → sweep_K_m.csv
-4. Báo cáo HTML (results/report.html) + hình PNG riêng trong results/figures/.
+1. Validation gate: S2, S3 x {PPO, RANDOM, FIXED, GREEDY} x seed 0-4  -> validation_results.csv
+2. Main experiment: S1-S5 x {PPO, DQN, LYAPUNOV, FIXED, GREEDY, RANDOM} x seed 0-9 (store + time series)
+3. Extension R21: sweep K in {1,2,4,6} x m in {4,7} (FIXED, GREEDY; 3 seeds) -> sweep_K_m.csv
+4. HTML report (results/report.html) + separate PNG figures in results/figures/.
 
-Chạy:  python scripts/run_experiments.py --ppo models/ppo/ppo_final.zip --dqn models/dqn/dqn_final.zip
+Run:  python scripts/run_experiments.py --ppo models/ppo/ppo_final.zip --dqn models/dqn/dqn_final.zip
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def main() -> None:
     ap.add_argument("--dqn", default=None)
     ap.add_argument("--results", default="results")
     ap.add_argument("--seeds", type=int, default=10)
-    ap.add_argument("--skip", nargs="*", default=[], help="bỏ qua bước: gate main sweep report")
+    ap.add_argument("--skip", nargs="*", default=[], help="skip step: gate main sweep report")
     a = ap.parse_args()
     out = Path(a.results)
     (out / "figures").mkdir(parents=True, exist_ok=True)
@@ -54,7 +54,7 @@ def main() -> None:
                             "util_bw_C", "switches", "acc_mean"])
         agg.to_csv(out / "main_summary.csv", index=False)
         pd.concat([paired_diff(m, "PPO", b) for b in pols if b != "PPO"]).to_csv(out / "paired_ppo.csv", index=False)
-        # sổ cái đầy đủ cho một lần chạy mỗi kịch bản (minh chứng toàn vẹn)
+        # full ledger for one run per scenario (integrity evidence)
         evaluate(["S1", "S2", "S3", "S4", "S5"], ["PPO"], [0], models=models, store=store, ledger=True, record=True)
 
     if "sweep" not in a.skip:
@@ -73,11 +73,11 @@ def main() -> None:
         sw.to_csv(out / "sweep_K_m.csv", index=False)
 
     if "report" not in a.skip:
-        # mọi hình được sinh lại từ dữ liệu đã lưu (main_results.csv + kho SQLite/Parquet)
+        # all figures are regenerated from saved data (main_results.csv + SQLite/Parquet store)
         m = pd.read_csv(out / "main_results.csv")
-        for metric, lab, fname in [("total_reward", "Tổng phần thưởng", "fig_reward.png"),
-                                   ("tx_finalized", "Tx finalize", "fig_finalized.png"),
-                                   ("samples_trained", "Mẫu đã train", "fig_trained.png")]:
+        for metric, lab, fname in [("total_reward", "Total reward", "fig_reward.png"),
+                                   ("tx_finalized", "Tx finalized", "fig_finalized.png"),
+                                   ("samples_trained", "Samples trained", "fig_trained.png")]:
             fig = figures.fig_metric_by_scenario(m, metric, lab, lab)
             fig.savefig(out / "figures" / fname, bbox_inches="tight")
         for sc in ("S3", "S4"):
@@ -96,7 +96,7 @@ def main() -> None:
                 curves[name] = pd.read_csv(p)
         if curves:
             figures.fig_learning_curve(curves).savefig(out / "figures" / "fig_learning_curve.png", bbox_inches="tight")
-        build_report(str(out), str(out / "report.html"), title="EdgeChain-RL — kết quả thực nghiệm", curves=curves,
+        build_report(str(out), str(out / "report.html"), title="EdgeChain-RL - Experimental Results", curves=curves,
                      ts_scenarios=("S3", "S4"))
         print("report:", out / "report.html")
 

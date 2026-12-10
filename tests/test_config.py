@@ -1,4 +1,4 @@
-"""T-CFG-*: cấu hình YAML + dataclass (R15)."""
+"""T-CFG-*: YAML configuration + dataclass (R15)."""
 import pytest
 import yaml
 
@@ -15,7 +15,7 @@ def test_T_CFG_01_all_scenarios_load_and_validate(name):
 def test_T_CFG_02_inheritance_from_base():
     s3 = load_config("S3")
     assert s3.workload.hot.enabled and s3.workload.process == "mmpp"
-    assert s3.time.horizon == load_config("S1").time.horizon          # kế thừa từ S1
+    assert s3.time.horizon == load_config("S1").time.horizon          # inherited from S1
     assert load_config("S5").chain.scheme == "ECDSA-P256"
 
 
@@ -52,7 +52,7 @@ def test_T_CFG_07_hash_stable_and_sensitive(tmp_path):
     a = load_config("S1")
     b = load_config("S1")
     assert config_hash(a) == config_hash(b)
-    assert config_hash(with_overrides(a, **{"seed": 5})) == config_hash(a)      # seed không thuộc khóa cấu hình
+    assert config_hash(with_overrides(a, **{"seed": 5})) == config_hash(a)      # seed is not part of the config key
     assert config_hash(with_overrides(a, **{"chain.K": 2})) != config_hash(a)
     p = tmp_path / "c.yaml"
     save_config(a, p)

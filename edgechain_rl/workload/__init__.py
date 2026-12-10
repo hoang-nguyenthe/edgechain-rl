@@ -1,1 +1,1 @@
-"""Sinh tải công việc: giao dịch IoT và yêu cầu suy luận."""
+"""Workload generation: IoT transactions and inference requests."""

@@ -1,11 +1,11 @@
-"""Năng lực danh định θ_nom (tx/s) — dùng để (1) quy đổi tải ρ thành tốc độ đến, (2) chuẩn hóa quan sát và
-phần thưởng, (3) tính phân bổ danh định cho baseline FIXED. Chỉ phụ thuộc cấu hình (không phụ thuộc seed).
+"""Nominal capacity θ_nom (tx/s) -- used to (1) convert load ρ into arrival rate, (2) normalize observations and
+rewards, (3) compute the nominal allocation for the FIXED baseline. Depends only on configuration (not on seed).
 
 θ_nom = min(θ_cons, θ_cpu):
-* θ_cons: năng lực finalize của K shard khi consensus nhận ω^C_ref = 1 − ω^U_ref − ω^I_nom băng thông
-  (mỗi ủy ban tối đa R_node);
-* θ_cpu: CPU còn lại sau suy luận danh định, chia cho chi phí ống dẫn mỗi tx
-  c^V + κ·E·c^L·T_R/T_train (train chỉ diễn ra trong T_train slot của round).
+* θ_cons: finalize capacity of K shards when consensus receives ω^C_ref = 1 − ω^U_ref − ω^I_nom bandwidth
+  (each committee capped at R_node);
+* θ_cpu: remaining CPU after nominal inference, divided by the per-tx pipeline cost
+  c^V + κ·E·c^L·T_R/T_train (training only occurs during T_train slots of the round).
 """
 from __future__ import annotations
 
@@ -20,18 +20,18 @@ from ..tasks import TaskCosts
 
 @dataclass(frozen=True)
 class Nominal:
-    theta: float            # năng lực ống dẫn danh định (tx/s)
+    theta: float            # nominal pipeline capacity (tx/s)
     theta_cons: float       # tx/s
     theta_cpu: float        # tx/s
-    lam_tx: float           # tốc độ đến tx đã cấu hình (tx/s), chưa gồm hệ số shard nóng
-    lam_mean: float         # tốc độ đến trung bình kỳ vọng (gồm hệ số shard nóng (K−1+mult)/K)
-    workers: int            # số node làm việc (ngoài ủy ban)
-    workers_F: float        # tổng F kỳ vọng của node làm việc
-    F_V: float              # F cần cho verify ở tốc độ lam_tx
-    F_L: float              # F cần cho train (trong pha train) ở lam_tx
-    F_I: float              # F cần cho suy luận danh định
-    omega_I: float          # tỉ lệ băng thông suy luận danh định
-    omega_C: float          # tỉ lệ băng thông consensus tham chiếu
+    lam_tx: float           # configured arrival rate (tx/s), excluding the hot-shard factor
+    lam_mean: float         # expected mean arrival rate (including hot-shard factor (K−1+mult)/K)
+    workers: int            # number of worker nodes (excluding committee)
+    workers_F: float        # total expected F of worker nodes
+    F_V: float              # F required for verification at rate lam_tx
+    F_L: float              # F required for training (during the train phase) at lam_tx
+    F_I: float              # F required for nominal inference
+    omega_I: float          # nominal inference bandwidth ratio
+    omega_C: float          # reference consensus bandwidth ratio
     T_train: int
 
 

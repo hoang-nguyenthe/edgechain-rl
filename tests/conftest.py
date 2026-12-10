@@ -1,4 +1,4 @@
-"""Cấu hình pytest dùng chung. Mã kiểm thử (T-SIM-*, T-CHAIN-*, …) theo ma trận truy vết của đặc tả."""
+"""Shared pytest configuration. Test codes (T-SIM-*, T-CHAIN-*, …) follow the traceability matrix of the spec."""
 import sys
 from pathlib import Path
 
@@ -12,7 +12,7 @@ from edgechain_rl.config import load_config, with_overrides  # noqa: E402
 
 @pytest.fixture
 def small_cfg():
-    """Kịch bản S1 rút gọn: 60 slot (3 round), Merkle thật."""
+    """Reduced S1 scenario: 60 slots (3 rounds), real Merkle."""
     return with_overrides(load_config("S1"), **{"time.horizon": 60})
 
 

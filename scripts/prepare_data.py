@@ -1,13 +1,13 @@
-"""Chuẩn bị dữ liệu hiệu chỉnh cho thư mục data/ (chạy một lần).
+"""Prepare calibration data for the data/ directory (run once).
 
-1. Trích chuỗi đếm 1 giây của 10 nguồn mạng TON_IoT (kind = network / network_attack) từ
-   arrival_traces.parquet (đã tiền xử lý ở giai đoạn hiệu chỉnh trước), cắt về cửa sổ chung của
-   chiến dịch tấn công [1556021415, 1556549129] và lưu thành data/ton_iot_network_1s.parquet
-   (mỗi cột một nguồn, mỗi dòng một giây).
-2. Đo thời gian SHA-256 trên lô dữ liệu (dùng cho chi phí "kiểm băm lô" trong c^V) và ghi
+1. Extract 1-second count sequences for 10 TON_IoT network sources (kind = network / network_attack)
+   from arrival_traces.parquet (already preprocessed in the prior calibration stage), trim to the
+   common window of the attack campaign [1556021415, 1556549129] and save as
+   data/ton_iot_network_1s.parquet (one column per source, one row per second).
+2. Measure SHA-256 time on a data batch (used for the "batch hash check" cost in c^V) and write
    data/hash_cost.csv.
 
-Cách chạy:  python scripts/prepare_data.py <đường_dẫn_arrival_traces.parquet>
+Usage:  python scripts/prepare_data.py <path_to_arrival_traces.parquet>
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 DATA = Path(__file__).resolve().parents[1] / "data"
-T0, T1 = 1556021415, 1556549129  # cửa sổ chung (giây epoch) của các nguồn mạng
+T0, T1 = 1556021415, 1556549129  # common window (epoch seconds) of the network sources
 
 
 def build_trace(src: str) -> pd.DataFrame:

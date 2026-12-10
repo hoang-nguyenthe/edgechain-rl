@@ -1,7 +1,7 @@
-"""edgechain_rl — Phân bổ tài nguyên dựa trên học tăng cường cho hệ thống AI biên tích hợp blockchain.
+"""edgechain_rl -- Reinforcement-learning-based resource allocation for blockchain-integrated edge AI systems.
 
-Gói gồm: cấu hình (config), tải công việc (workload), bộ mô phỏng (sim), blockchain (chain),
-học liên kết (fl), loại tác vụ (tasks), tác tử RL (rl), baseline (baselines), chỉ số (metrics),
-lưu trữ (storage), báo cáo/giám sát (report) và CLI (cli).
+Package includes: configuration (config), workload loading (workload), simulator (sim), blockchain (chain),
+federated learning (fl), task types (tasks), RL agent (rl), baselines (baselines), metrics (metrics),
+storage (storage), reporting/monitoring (report), and CLI (cli).
 """
 __version__ = "1.0.0"
